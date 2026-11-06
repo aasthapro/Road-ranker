@@ -1,0 +1,17 @@
+node_modules/
+.next/
+dist/
+build/
+coverage/
+
+.env
+.env.*
+!.env.example
+
+*.log
+__pycache__/
+.venv/
+venv/
+
+.DS_Store
+Thumbs.db

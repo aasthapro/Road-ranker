@@ -1,0 +1,168 @@
+import React, { useState, useEffect } from 'react';
+import axios from 'axios';
+import MapComponent from './Mapcomponent'; 
+
+const ReportForm = () => {
+  // --- Form State ---
+  const [category, setCategory] = useState('Pothole');
+  const [severity, setSeverity] = useState('Medium');
+  const [description, setDescription] = useState('');
+
+  // --- Geolocation State ---
+  const [deviceLocation, setDeviceLocation] = useState(null); // Stores raw GPS coords
+  const [locationStatus, setLocationStatus] = useState('Waiting for location...');
+  const [locationError, setLocationError] = useState(null);
+
+  // --- Step 1: Get Location on Load ---
+  useEffect(() => {
+    // Check if browser supports geolocation
+    if (!navigator.geolocation) {
+      setLocationStatus('Geolocation is not supported by your browser.');
+      return;
+    }
+
+    // Options for higher accuracy
+    const geoOptions = {
+      enableHighAccuracy: true, // Request best possible accuracy (uses GPS)
+      timeout: 10000,          // Wait 10 seconds before failing
+      maximumAge: 0            // Don't use a cached position
+    };
+
+    // Success callback
+    const onSuccess = (position) => {
+      console.log('Got device position:', position);
+      setDeviceLocation({
+        lat: position.coords.latitude,
+        long: position.coords.longitude,
+        accuracy: position.coords.accuracy // Accuracy in meters
+      });
+      setLocationStatus(`Location acquired (Accuracy: ${Math.round(position.coords.accuracy)}m)`);
+    };
+
+    // Error callback
+    const onError = (error) => {
+      console.error('Geolocation error:', error);
+      setLocationError(error.message);
+      setLocationStatus('Failed to get location. Please check permissions.');
+    };
+
+    // Request current position
+    navigator.geolocation.getCurrentPosition(onSuccess, onError, geoOptions);
+
+  }, []); // Empty dependency array means this runs once when component mounts
+
+  // --- Step 2: Handle Form Submission ---
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+
+    // Validation: Ensure we have a location before submitting
+    if (!deviceLocation) {
+      alert('Cannot submit: Location not yet acquired. Please wait or enable GPS.');
+      return;
+    }
+
+    const newReport = {
+      category,
+      severity,
+      description,
+      lat: deviceLocation.lat,         
+      long: deviceLocation.long,      
+      device_lat: deviceLocation.lat,
+      device_long: deviceLocation.long,
+      device_accuracy: deviceLocation.accuracy
+    };
+
+    try {
+      // Submit to backend and capture response
+      const response = await axios.post('http://localhost:5000/api/reports', newReport);
+      
+      // Check if the backend handled it as a duplicate/upvote
+      if (response.data.isDuplicate) {
+        alert('A similar report nearby was already logged! We automatically upvoted/confirmed it for you.');
+      } else {
+        alert('Report submitted successfully with real GPS location!');
+      }
+
+      // Reset form
+      setCategory('Pothole');
+      setSeverity('Medium');
+      setDescription('');
+
+    } catch (error) {
+      console.error('Error submitting report:', error);
+      alert('Failed to submit report. Check console.');
+    }
+  };
+
+  // --- Step 3: Render the Form ---
+  return (
+    <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxWidth: '400px', margin: '20px auto', padding: '20px', border: '1px solid #ccc', borderRadius: '8px', backgroundColor: '#f9f9f9' }}>
+      <h2>Submit a Road Problem (Smart v1)</h2>
+
+      {/* Geolocation Status Display */}
+      <div style={{ padding: '10px', backgroundColor: locationError ? '#ffcccc' : '#e6f7ff', borderRadius: '4px', fontSize: '0.9em', color: locationError ? '#990000' : '#0056b3', border: locationError ? '1px solid red' : 'none' }}>
+        <strong>Location Status:</strong> {locationStatus}
+        {deviceLocation && (
+          <div style={{ fontSize: '0.8em', marginTop: '5px' }}>
+            Lat: {deviceLocation.lat.toFixed(5)}, Long: {deviceLocation.long.toFixed(5)}
+          </div>
+        )}
+      </div>
+
+      {/* --- DISPLAY MAP WITH DRAGGABLE PIN --- */}
+      {deviceLocation && (
+        <div style={{ height: '220px', width: '100%', borderRadius: '8px', overflow: 'hidden', border: '1px solid #ddd' }}>
+          <MapComponent 
+            lat={deviceLocation.lat} 
+            long={deviceLocation.long} 
+            onLocationSelect={(newLat, newLong) => {
+              setDeviceLocation(prev => ({ ...prev, lat: newLat, long: newLong }));
+            }}
+          />
+          <p style={{ fontSize: '0.75em', color: '#666', textAlign: 'center', margin: '5px 0' }}>
+            💡 Tip: Drag the pin on the map if your GPS location is slightly off.
+          </p>
+        </div>
+      )}
+
+      <label>
+        <strong>Problem Category:</strong>
+        <select value={category} onChange={(e) => setCategory(e.target.value)} style={{ width: '100%', padding: '8px', marginTop: '5px' }}>
+          <option value="Pothole">Pothole</option>
+          <option value="Waterlogging">Waterlogging</option>
+          <option value="Damaged Road Sign">Damaged Road Sign</option>
+          <option value="Street Light Out">Street Light Out</option>
+          <option value="Other">Other</option>
+        </select>
+      </label>
+
+      <label>
+        <strong>Severity Level:</strong>
+        <div style={{ display: 'flex', gap: '15px', marginTop: '5px' }}>
+          <label><input type="radio" name="severity" value="Low" checked={severity === 'Low'} onChange={() => setSeverity('Low')} /> Low</label>
+          <label><input type="radio" name="severity" value="Medium" checked={severity === 'Medium'} onChange={() => setSeverity('Medium')} /> Medium</label>
+          <label><input type="radio" name="severity" value="High" checked={severity === 'High'} onChange={() => setSeverity('High')} /> High</label>
+        </div>
+      </label>
+
+      <label>
+        <strong>Optional Description:</strong>
+        <textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="E.g., Near the main gate..." style={{ width: '100%', padding: '8px', marginTop: '5px', height: '60px' }} />
+      </label>
+
+      {/* Disable button until location is ready */}
+      <button type="submit" disabled={!deviceLocation} style={{ padding: '10px', backgroundColor: deviceLocation ? '#007bff' : '#ccc', color: 'white', border: 'none', borderRadius: '4px', cursor: deviceLocation ? 'pointer' : 'not-allowed', fontSize: '16px', marginTop: '10px' }}>
+        {deviceLocation ? 'Submit Report' : 'Waiting for GPS...'}
+      </button>
+
+      {!deviceLocation && !locationError && (
+        <p style={{fontSize: '0.8em', color: 'gray'}}>Please allow location access in your browser to submit a report.</p>
+      )}
+      {locationError && (
+        <p style={{fontSize: '0.8em', color: 'red'}}>Error: {locationError}. Please try again.</p>
+      )}
+    </form>
+  );
+};
+
+export default ReportForm;
