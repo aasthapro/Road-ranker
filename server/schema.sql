@@ -20,5 +20,10 @@ CREATE TABLE IF NOT EXISTS reports (
   submission_timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   status VARCHAR(20) DEFAULT 'Pending',
   confirmation_count INTEGER DEFAULT 1,
-  priority_score DOUBLE PRECISION DEFAULT 0.0
+  priority_score DOUBLE PRECISION DEFAULT 0.0,
+  confirmed_by TEXT
 );
+
+-- Browser ids that already counted toward this report, separated by commas.
+-- This adds the column when the table was created before it existed.
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS confirmed_by TEXT;

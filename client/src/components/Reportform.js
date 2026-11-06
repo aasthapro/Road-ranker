@@ -1,6 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
-import MapComponent from './Mapcomponent'; 
+import MapComponent from './Mapcomponent';
+
+const browserIdKey = 'road-ranker-browser-id';
+
+// One id per browser, kept locally so this browser cannot confirm the same report twice.
+function getBrowserId() {
+  const existingId = localStorage.getItem(browserIdKey);
+  if (existingId) {
+    return existingId;
+  }
+  const newId = crypto.randomUUID();
+  localStorage.setItem(browserIdKey, newId);
+  return newId;
+}
 
 const ReportForm = () => {
   // --- Form State ---
@@ -8,8 +21,10 @@ const ReportForm = () => {
   const [severity, setSeverity] = useState('Medium');
   const [description, setDescription] = useState('');
 
-  // --- Geolocation State ---
-  const [deviceLocation, setDeviceLocation] = useState(null); // Stores raw GPS coords
+  // Phone GPS. Dragging the map pin does not change this.
+  const [deviceLocation, setDeviceLocation] = useState(null);
+  // Where the citizen says the road problem is. Starts at the GPS point.
+  const [problemLocation, setProblemLocation] = useState(null);
   const [locationStatus, setLocationStatus] = useState('Waiting for location...');
   const [locationError, setLocationError] = useState(null);
 
@@ -31,11 +46,14 @@ const ReportForm = () => {
     // Success callback
     const onSuccess = (position) => {
       console.log('Got device position:', position);
+      const lat = position.coords.latitude;
+      const long = position.coords.longitude;
       setDeviceLocation({
-        lat: position.coords.latitude,
-        long: position.coords.longitude,
+        lat,
+        long,
         accuracy: position.coords.accuracy // Accuracy in meters
       });
+      setProblemLocation({ lat, long });
       setLocationStatus(`Location acquired (Accuracy: ${Math.round(position.coords.accuracy)}m)`);
     };
 
@@ -56,7 +74,7 @@ const ReportForm = () => {
     e.preventDefault();
 
     // Validation: Ensure we have a location before submitting
-    if (!deviceLocation) {
+    if (!deviceLocation || !problemLocation) {
       alert('Cannot submit: Location not yet acquired. Please wait or enable GPS.');
       return;
     }
@@ -65,20 +83,22 @@ const ReportForm = () => {
       category,
       severity,
       description,
-      lat: deviceLocation.lat,         
-      long: deviceLocation.long,      
+      lat: problemLocation.lat,
+      long: problemLocation.long,
       device_lat: deviceLocation.lat,
       device_long: deviceLocation.long,
-      device_accuracy: deviceLocation.accuracy
+      device_accuracy: deviceLocation.accuracy,
+      browser_id: getBrowserId()
     };
 
     try {
       // Submit to backend and capture response
       const response = await axios.post('http://localhost:5000/api/reports', newReport);
-      
-      // Check if the backend handled it as a duplicate/upvote
-      if (response.data.isDuplicate) {
-        alert('A similar report nearby was already logged! We automatically upvoted/confirmed it for you.');
+
+      if (response.data.alreadyConfirmed) {
+        alert('You already confirmed this nearby report. It was not counted again.');
+      } else if (response.data.isDuplicate) {
+        alert('A similar report nearby was already logged. Your confirmation was added.');
       } else {
         alert('Report submitted successfully with real GPS location!');
       }
@@ -104,23 +124,30 @@ const ReportForm = () => {
         <strong>Location Status:</strong> {locationStatus}
         {deviceLocation && (
           <div style={{ fontSize: '0.8em', marginTop: '5px' }}>
-            Lat: {deviceLocation.lat.toFixed(5)}, Long: {deviceLocation.long.toFixed(5)}
+            Phone GPS: {deviceLocation.lat.toFixed(5)}, {deviceLocation.long.toFixed(5)}
+          </div>
+        )}
+        {problemLocation && (
+          <div style={{ fontSize: '0.8em', marginTop: '5px' }}>
+            Problem pin: {problemLocation.lat.toFixed(5)}, {problemLocation.long.toFixed(5)}
           </div>
         )}
       </div>
 
       {/* --- DISPLAY MAP WITH DRAGGABLE PIN --- */}
-      {deviceLocation && (
-        <div style={{ height: '220px', width: '100%', borderRadius: '8px', overflow: 'hidden', border: '1px solid #ddd' }}>
-          <MapComponent 
-            lat={deviceLocation.lat} 
-            long={deviceLocation.long} 
-            onLocationSelect={(newLat, newLong) => {
-              setDeviceLocation(prev => ({ ...prev, lat: newLat, long: newLong }));
-            }}
-          />
+      {problemLocation && (
+        <div>
+          <div style={{ height: '220px', width: '100%', borderRadius: '8px', overflow: 'hidden', border: '1px solid #ddd' }}>
+            <MapComponent
+              lat={problemLocation.lat}
+              long={problemLocation.long}
+              onLocationSelect={(newLat, newLong) => {
+                setProblemLocation({ lat: newLat, long: newLong });
+              }}
+            />
+          </div>
           <p style={{ fontSize: '0.75em', color: '#666', textAlign: 'center', margin: '5px 0' }}>
-            💡 Tip: Drag the pin on the map if your GPS location is slightly off.
+            Drag the pin if the problem is not exactly where your phone is. The phone GPS stays the same.
           </p>
         </div>
       )}
@@ -151,8 +178,8 @@ const ReportForm = () => {
       </label>
 
       {/* Disable button until location is ready */}
-      <button type="submit" disabled={!deviceLocation} style={{ padding: '10px', backgroundColor: deviceLocation ? '#007bff' : '#ccc', color: 'white', border: 'none', borderRadius: '4px', cursor: deviceLocation ? 'pointer' : 'not-allowed', fontSize: '16px', marginTop: '10px' }}>
-        {deviceLocation ? 'Submit Report' : 'Waiting for GPS...'}
+      <button type="submit" disabled={!deviceLocation || !problemLocation} style={{ padding: '10px', backgroundColor: deviceLocation && problemLocation ? '#007bff' : '#ccc', color: 'white', border: 'none', borderRadius: '4px', cursor: deviceLocation && problemLocation ? 'pointer' : 'not-allowed', fontSize: '16px', marginTop: '10px' }}>
+        {deviceLocation && problemLocation ? 'Submit Report' : 'Waiting for GPS...'}
       </button>
 
       {!deviceLocation && !locationError && (
