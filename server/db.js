@@ -1,12 +1,22 @@
 const { Pool } = require('pg');
 
-// Replace 'your_db_password' with your actual PostgreSQL password
+// Read from server/.env. The password is not stored in this file.
+// Start the server with "npm start" so Node loads that file.
+const requiredSettings = ['PGHOST', 'PGPORT', 'PGUSER', 'PGPASSWORD', 'PGDATABASE'];
+const missingSettings = requiredSettings.filter((name) => !process.env[name]);
+
+if (missingSettings.length > 0) {
+  console.error('Missing database settings: ' + missingSettings.join(', ') + '.');
+  console.error('From the server folder, start the app with: npm start');
+  process.exit(1);
+}
+
 const pool = new Pool({
-  user: 'postgres',
-  host: 'localhost',
-  database: 'road_ranker_db',
-  password: 'admin123', 
-  port: 5432,
+  host: process.env.PGHOST,
+  port: Number(process.env.PGPORT),
+  user: process.env.PGUSER,
+  password: process.env.PGPASSWORD,
+  database: process.env.PGDATABASE,
 });
 
 pool.on('connect', () => {
