@@ -56,34 +56,48 @@ app.get("/api/reports", async (req, res) => {
   }
 });
 
-// Browser ids are UUIDs saved by the citizen page. A comma-separated list of
-// them is stored on the report so the same browser cannot confirm twice.
-function isBrowserId(value) {
-  return typeof value === 'string' &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
-}
-
-function listBrowserIds(value) {
-  if (!value) {
-    return [];
-  }
-  return String(value).split(',').filter(Boolean);
+// Saves a new report and counts the logged-in citizen as its first confirmation.
+async function createCitizenReport(client, fields) {
+  const initialPriorityScore = calculatePriorityScore({
+    severity: fields.severity,
+    created_at: new Date(),
+    confirmation_count: 1
+  });
+  const inserted = await client.query(
+    `INSERT INTO reports (
+      category, severity, description, lat, long, device_lat, device_long,
+      device_accuracy, priority_score, user_id
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+    [
+      fields.category, fields.severity, fields.description, fields.lat, fields.long,
+      fields.device_lat, fields.device_long, fields.device_accuracy,
+      initialPriorityScore, fields.userId
+    ]
+  );
+  await client.query(
+    `INSERT INTO report_confirmations (report_id, user_id) VALUES ($1, $2)`,
+    [inserted.rows[0].id, fields.userId]
+  );
+  return inserted.rows[0];
 }
 
 // --- POST endpoint to submit or confirm a report with smart deduplication & priority scoring ---
 app.post("/api/reports", async (req, res) => {
-  const { category, severity, description, lat, long, device_lat, device_long, device_accuracy, browser_id } = req.body;
-
-  if (!isBrowserId(browser_id)) {
-    return res.status(400).json({ error: "A browser id is required." });
+  if (!req.session.userId) {
+    return res.status(401).json({ error: "You are not logged in." });
   }
 
+  const { category, severity, description, lat, long, device_lat, device_long, device_accuracy } = req.body;
+  const userId = req.session.userId;
+  const client = await db.connect();
+
   try {
+    await client.query("BEGIN");
+
     // Same category, same severity, still open, nearby (~15 meters), within 24 hours.
     const proximityThreshold = 0.00015;
-
-    const existingReport = await db.query(
-      `SELECT * FROM reports
+    const existingReport = await client.query(
+      `SELECT id FROM reports
        WHERE category = $1
        AND severity = $2
        AND status IS DISTINCT FROM 'Resolved'
@@ -96,65 +110,73 @@ app.post("/api/reports", async (req, res) => {
     );
 
     if (existingReport.rows.length > 0) {
-      const matched = existingReport.rows[0];
-      const confirmedBy = listBrowserIds(matched.confirmed_by);
+      // Lock this report so two confirmations at the same moment cannot lose a count.
+      const locked = await client.query(
+        "SELECT * FROM reports WHERE id = $1 FOR UPDATE",
+        [existingReport.rows[0].id]
+      );
+      const matched = locked.rows[0];
 
-      if (confirmedBy.includes(browser_id)) {
+      if (matched && matched.status !== "Resolved") {
+        const inserted = await client.query(
+          `INSERT INTO report_confirmations (report_id, user_id)
+           VALUES ($1, $2)
+           ON CONFLICT (report_id, user_id) DO NOTHING
+           RETURNING report_id`,
+          [matched.id, userId]
+        );
+
+        if (inserted.rows.length === 0) {
+          await client.query("COMMIT");
+          return res.json({
+            message: "You already confirmed this nearby report.",
+            report: matched,
+            isDuplicate: true,
+            alreadyConfirmed: true
+          });
+        }
+
+        const currentConfirmations = Number(matched.confirmation_count) + 1;
+        const updatedScore = calculatePriorityScore({
+          severity: matched.severity,
+          created_at: matched.submission_timestamp,
+          confirmation_count: currentConfirmations
+        });
+        const updatedReport = await client.query(
+          `UPDATE reports
+           SET confirmation_count = $1, priority_score = $2
+           WHERE id = $3
+           RETURNING *`,
+          [currentConfirmations, updatedScore, matched.id]
+        );
+        await client.query("COMMIT");
+        console.log(`Nearby report ${matched.id} confirmed by user ${userId}. Priority score updated.`);
         return res.json({
-          message: "You already confirmed this nearby report.",
-          report: matched,
+          message: "Report confirmed successfully!",
+          report: updatedReport.rows[0],
           isDuplicate: true,
-          alreadyConfirmed: true
+          alreadyConfirmed: false
         });
       }
-
-      const currentConfirmations = matched.confirmation_count + 1;
-      const updatedScore = calculatePriorityScore({
-        severity: matched.severity,
-        created_at: matched.submission_timestamp,
-        confirmation_count: currentConfirmations
-      });
-      const updatedConfirmedBy = confirmedBy.concat(browser_id).join(',');
-
-      const updatedReport = await db.query(
-        `UPDATE reports
-         SET confirmation_count = $1, priority_score = $2, confirmed_by = $3
-         WHERE id = $4
-         RETURNING *`,
-        [currentConfirmations, updatedScore, updatedConfirmedBy, matched.id]
-      );
-
-      console.log(`Nearby report ${matched.id} confirmed by a new browser. Priority score updated.`);
-      return res.json({
-        message: "Report confirmed successfully!",
-        report: updatedReport.rows[0],
-        isDuplicate: true,
-        alreadyConfirmed: false
-      });
     }
 
-    const initialPriorityScore = calculatePriorityScore({
-      severity: severity,
-      created_at: new Date(),
-      confirmation_count: 1
+    const newReport = await createCitizenReport(client, {
+      category, severity, description, lat, long, device_lat, device_long, device_accuracy, userId
     });
-
-    const newReport = await db.query(
-      `INSERT INTO reports (category, severity, description, lat, long, device_lat, device_long, device_accuracy, priority_score, confirmed_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
-      [category, severity, description, lat, long, device_lat, device_long, device_accuracy, initialPriorityScore, browser_id]
-    );
-
-    console.log("New unique report created with priority score:", initialPriorityScore);
+    await client.query("COMMIT");
+    console.log("New unique report created with priority score:", newReport.priority_score);
     return res.json({
       message: "New report submitted successfully!",
-      report: newReport.rows[0],
+      report: newReport,
       isDuplicate: false,
       alreadyConfirmed: false
     });
   } catch (err) {
+    await client.query("ROLLBACK");
     console.error(err.message);
     res.status(500).send("Server Error");
+  } finally {
+    client.release();
   }
 });
 
