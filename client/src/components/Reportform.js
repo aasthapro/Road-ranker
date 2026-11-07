@@ -15,6 +15,7 @@ const ReportForm = ({ citizen, authReady }) => {
   const [problemLocation, setProblemLocation] = useState(null);
   const [locationStatus, setLocationStatus] = useState('Waiting for location...');
   const [locationError, setLocationError] = useState(null);
+  const [matchPrompt, setMatchPrompt] = useState(null);
 
   // --- Step 1: Get Location on Load ---
   useEffect(() => {
@@ -57,11 +58,43 @@ const ReportForm = ({ citizen, authReady }) => {
 
   }, []); // Empty dependency array means this runs once when component mounts
 
+  const explainResult = (data) => {
+    if (data.alreadyConfirmed) {
+      alert('You already confirmed this nearby report. It was not counted again.');
+    } else if (data.isDuplicate) {
+      alert('A similar report nearby was already logged. Your confirmation was added.');
+    } else {
+      alert('Report submitted successfully with real GPS location!');
+    }
+    setCategory('Pothole');
+    setSeverity('Medium');
+    setDescription('');
+    setMatchPrompt(null);
+  };
+
+  const sendReport = async (payload) => {
+    try {
+      const response = await axios.post('http://localhost:5000/api/reports', payload);
+      if (response.data.needsDecision) {
+        setMatchPrompt({ payload, candidates: response.data.candidates });
+        return;
+      }
+      explainResult(response.data);
+    } catch (error) {
+      console.error('Error submitting report:', error);
+      if (error.response && error.response.status === 401) {
+        alert('Please log in before submitting a report.');
+        return;
+      }
+      const serverMessage = error.response && error.response.data && error.response.data.error;
+      alert(serverMessage || 'Failed to submit report. Check console.');
+    }
+  };
+
   // --- Step 2: Handle Form Submission ---
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    // Validation: Ensure we have a location before submitting
     if (!citizen) {
       alert('Please log in before submitting a report.');
       return;
@@ -72,7 +105,7 @@ const ReportForm = ({ citizen, authReady }) => {
       return;
     }
 
-    const newReport = {
+    await sendReport({
       category,
       severity,
       description,
@@ -81,33 +114,7 @@ const ReportForm = ({ citizen, authReady }) => {
       device_lat: deviceLocation.lat,
       device_long: deviceLocation.long,
       device_accuracy: deviceLocation.accuracy
-    };
-
-    try {
-      // Submit to backend and capture response
-      const response = await axios.post('http://localhost:5000/api/reports', newReport);
-
-      if (response.data.alreadyConfirmed) {
-        alert('You already confirmed this nearby report. It was not counted again.');
-      } else if (response.data.isDuplicate) {
-        alert('A similar report nearby was already logged. Your confirmation was added.');
-      } else {
-        alert('Report submitted successfully with real GPS location!');
-      }
-
-      // Reset form
-      setCategory('Pothole');
-      setSeverity('Medium');
-      setDescription('');
-
-    } catch (error) {
-      console.error('Error submitting report:', error);
-      if (error.response && error.response.status === 401) {
-        alert('Please log in before submitting a report.');
-        return;
-      }
-      alert('Failed to submit report. Check console.');
-    }
+    });
   };
 
   // --- Step 3: Render the Form ---
@@ -181,6 +188,35 @@ const ReportForm = ({ citizen, authReady }) => {
         <button type="submit" disabled={!deviceLocation || !problemLocation} style={{ padding: '10px', backgroundColor: deviceLocation && problemLocation ? '#007bff' : '#ccc', color: 'white', border: 'none', borderRadius: '4px', cursor: deviceLocation && problemLocation ? 'pointer' : 'not-allowed', fontSize: '16px', marginTop: '10px' }}>
           {deviceLocation && problemLocation ? 'Submit Report' : 'Waiting for GPS...'}
         </button>
+      )}
+
+      {matchPrompt && (
+        <div style={{ padding: '10px', border: '1px solid #007bff', borderRadius: '4px', textAlign: 'left' }}>
+          <strong>Is this the same problem?</strong>
+          <p style={{ fontSize: '0.85em' }}>These open reports are close to your pin. Nothing is saved until you choose.</p>
+          {matchPrompt.candidates.map((candidate) => (
+            <div key={candidate.id} style={{ marginBottom: '10px' }}>
+              <div style={{ fontSize: '0.85em' }}>
+                #{candidate.id} {candidate.category}, {candidate.severity}, {candidate.distance_metres} m away
+                {candidate.description ? ` — ${candidate.description}` : ''}
+              </div>
+              <button
+                type="button"
+                onClick={() => sendReport({ ...matchPrompt.payload, decision: 'same', report_id: candidate.id })}
+                style={{ marginTop: '4px', padding: '6px 10px', cursor: 'pointer' }}
+              >
+                This is the same problem
+              </button>
+            </div>
+          ))}
+          <button
+            type="button"
+            onClick={() => sendReport({ ...matchPrompt.payload, decision: 'new' })}
+            style={{ padding: '6px 10px', cursor: 'pointer' }}
+          >
+            This is a different problem
+          </button>
+        </div>
       )}
 
       {!deviceLocation && !locationError && (

@@ -56,6 +56,72 @@ app.get("/api/reports", async (req, res) => {
   }
 });
 
+// Straight-line distance between two map points, in metres.
+function distanceMetres(lat1, lon1, lat2, lon2) {
+  const earthRadius = 6371000;
+  const toRadians = (degrees) => degrees * Math.PI / 180;
+  const latitudeChange = toRadians(lat2 - lat1);
+  const longitudeChange = toRadians(lon2 - lon1);
+  const haversine = Math.sin(latitudeChange / 2) ** 2
+    + Math.cos(toRadians(lat1)) * Math.cos(toRadians(lat2)) * Math.sin(longitudeChange / 2) ** 2;
+  return 2 * earthRadius * Math.asin(Math.sqrt(haversine));
+}
+
+// The poorer GPS reading, never below 50 metres and never above 150 metres.
+function allowedRadiusMetres(firstAccuracy, secondAccuracy) {
+  const readings = [Number(firstAccuracy), Number(secondAccuracy)]
+    .filter((value) => Number.isFinite(value) && value > 0);
+  const poorerReading = readings.length > 0 ? Math.max(...readings) : 50;
+  return Math.min(150, Math.max(50, poorerReading));
+}
+
+function isSameOpenProblem(report, fields) {
+  if (!report || report.status === 'Resolved') {
+    return false;
+  }
+  if (report.category !== fields.category || report.severity !== fields.severity) {
+    return false;
+  }
+  const ageMs = Date.now() - new Date(report.submission_timestamp).getTime();
+  if (ageMs > 24 * 60 * 60 * 1000) {
+    return false;
+  }
+  const distance = distanceMetres(
+    Number(fields.lat), Number(fields.long), Number(report.lat), Number(report.long)
+  );
+  return distance <= allowedRadiusMetres(fields.device_accuracy, report.device_accuracy);
+}
+
+async function findCandidateReports(fields) {
+  const result = await db.query(
+    `SELECT id, category, severity, description, status, lat, long, device_accuracy,
+            submission_timestamp, confirmation_count
+     FROM reports
+     WHERE category = $1
+       AND severity = $2
+       AND status IS DISTINCT FROM 'Resolved'
+       AND submission_timestamp > NOW() - INTERVAL '24 hours'`,
+    [fields.category, fields.severity]
+  );
+
+  return result.rows
+    .map((report) => ({
+      id: report.id,
+      category: report.category,
+      severity: report.severity,
+      description: report.description,
+      submission_timestamp: report.submission_timestamp,
+      confirmation_count: report.confirmation_count,
+      distance_metres: Math.round(distanceMetres(
+        Number(fields.lat), Number(fields.long), Number(report.lat), Number(report.long)
+      )),
+      matches: isSameOpenProblem(report, fields),
+    }))
+    .filter((report) => report.matches)
+    .sort((a, b) => a.distance_metres - b.distance_metres)
+    .map(({ matches, ...candidate }) => candidate);
+}
+
 // Saves a new report and counts the logged-in citizen as its first confirmation.
 async function createCitizenReport(client, fields) {
   const initialPriorityScore = calculatePriorityScore({
@@ -81,89 +147,109 @@ async function createCitizenReport(client, fields) {
   return inserted.rows[0];
 }
 
+async function confirmCitizenReport(client, fields, userId, reportId) {
+  const locked = await client.query(
+    "SELECT * FROM reports WHERE id = $1 FOR UPDATE",
+    [reportId]
+  );
+  const matched = locked.rows[0];
+  if (!isSameOpenProblem(matched, fields)) {
+    const error = new Error("That report is no longer a match for this submission.");
+    error.status = 400;
+    throw error;
+  }
+
+  const inserted = await client.query(
+    `INSERT INTO report_confirmations (report_id, user_id)
+     VALUES ($1, $2)
+     ON CONFLICT (report_id, user_id) DO NOTHING
+     RETURNING report_id`,
+    [matched.id, userId]
+  );
+
+  if (inserted.rows.length === 0) {
+    return {
+      message: "You already confirmed this nearby report.",
+      report: matched,
+      isDuplicate: true,
+      alreadyConfirmed: true
+    };
+  }
+
+  const currentConfirmations = Number(matched.confirmation_count) + 1;
+  const updatedScore = calculatePriorityScore({
+    severity: matched.severity,
+    created_at: matched.submission_timestamp,
+    confirmation_count: currentConfirmations
+  });
+  const updatedReport = await client.query(
+    `UPDATE reports
+     SET confirmation_count = $1, priority_score = $2
+     WHERE id = $3
+     RETURNING *`,
+    [currentConfirmations, updatedScore, matched.id]
+  );
+  console.log(`Nearby report ${matched.id} confirmed by user ${userId}. Priority score updated.`);
+  return {
+    message: "Report confirmed successfully!",
+    report: updatedReport.rows[0],
+    isDuplicate: true,
+    alreadyConfirmed: false
+  };
+}
+
+async function withReportTransaction(work) {
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await work(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 // --- POST endpoint to submit or confirm a report with smart deduplication & priority scoring ---
 app.post("/api/reports", async (req, res) => {
   if (!req.session.userId) {
     return res.status(401).json({ error: "You are not logged in." });
   }
 
-  const { category, severity, description, lat, long, device_lat, device_long, device_accuracy } = req.body;
+  const { category, severity, description, lat, long, device_lat, device_long, device_accuracy, decision, report_id } = req.body;
   const userId = req.session.userId;
-  const client = await db.connect();
+  const fields = { category, severity, description, lat, long, device_lat, device_long, device_accuracy };
 
   try {
-    await client.query("BEGIN");
-
-    // Same category, same severity, still open, nearby (~15 meters), within 24 hours.
-    const proximityThreshold = 0.00015;
-    const existingReport = await client.query(
-      `SELECT id FROM reports
-       WHERE category = $1
-       AND severity = $2
-       AND status IS DISTINCT FROM 'Resolved'
-       AND ABS(lat - $3) < ${proximityThreshold}
-       AND ABS(long - $4) < ${proximityThreshold}
-       AND submission_timestamp > NOW() - INTERVAL '24 hours'
-       ORDER BY submission_timestamp DESC
-       LIMIT 1`,
-      [category, severity, lat, long]
-    );
-
-    if (existingReport.rows.length > 0) {
-      // Lock this report so two confirmations at the same moment cannot lose a count.
-      const locked = await client.query(
-        "SELECT * FROM reports WHERE id = $1 FOR UPDATE",
-        [existingReport.rows[0].id]
-      );
-      const matched = locked.rows[0];
-
-      if (matched && matched.status !== "Resolved") {
-        const inserted = await client.query(
-          `INSERT INTO report_confirmations (report_id, user_id)
-           VALUES ($1, $2)
-           ON CONFLICT (report_id, user_id) DO NOTHING
-           RETURNING report_id`,
-          [matched.id, userId]
-        );
-
-        if (inserted.rows.length === 0) {
-          await client.query("COMMIT");
-          return res.json({
-            message: "You already confirmed this nearby report.",
-            report: matched,
-            isDuplicate: true,
-            alreadyConfirmed: true
-          });
-        }
-
-        const currentConfirmations = Number(matched.confirmation_count) + 1;
-        const updatedScore = calculatePriorityScore({
-          severity: matched.severity,
-          created_at: matched.submission_timestamp,
-          confirmation_count: currentConfirmations
-        });
-        const updatedReport = await client.query(
-          `UPDATE reports
-           SET confirmation_count = $1, priority_score = $2
-           WHERE id = $3
-           RETURNING *`,
-          [currentConfirmations, updatedScore, matched.id]
-        );
-        await client.query("COMMIT");
-        console.log(`Nearby report ${matched.id} confirmed by user ${userId}. Priority score updated.`);
-        return res.json({
-          message: "Report confirmed successfully!",
-          report: updatedReport.rows[0],
-          isDuplicate: true,
-          alreadyConfirmed: false
-        });
-      }
+    if (decision === "same") {
+      const result = await withReportTransaction((client) => confirmCitizenReport(client, fields, userId, report_id));
+      return res.json(result);
     }
 
-    const newReport = await createCitizenReport(client, {
-      category, severity, description, lat, long, device_lat, device_long, device_accuracy, userId
-    });
-    await client.query("COMMIT");
+    if (decision === "new") {
+      const newReport = await withReportTransaction((client) => createCitizenReport(client, { ...fields, userId }));
+      console.log("New unique report created with priority score:", newReport.priority_score);
+      return res.json({
+        message: "New report submitted successfully!",
+        report: newReport,
+        isDuplicate: false,
+        alreadyConfirmed: false
+      });
+    }
+
+    if (decision !== undefined) {
+      return res.status(400).json({ error: "Choose whether this is the same problem or a different one." });
+    }
+
+    const candidates = await findCandidateReports(fields);
+    if (candidates.length > 0) {
+      return res.json({ needsDecision: true, candidates });
+    }
+
+    const newReport = await withReportTransaction((client) => createCitizenReport(client, { ...fields, userId }));
     console.log("New unique report created with priority score:", newReport.priority_score);
     return res.json({
       message: "New report submitted successfully!",
@@ -172,11 +258,11 @@ app.post("/api/reports", async (req, res) => {
       alreadyConfirmed: false
     });
   } catch (err) {
-    await client.query("ROLLBACK");
+    if (err.status) {
+      return res.status(err.status).json({ error: err.message });
+    }
     console.error(err.message);
     res.status(500).send("Server Error");
-  } finally {
-    client.release();
   }
 });
 
