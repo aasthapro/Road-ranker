@@ -1,21 +1,9 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import axios from 'axios';
 import MapComponent from './Mapcomponent';
 
-const browserIdKey = 'road-ranker-browser-id';
-
-// One id per browser, kept locally so this browser cannot confirm the same report twice.
-function getBrowserId() {
-  const existingId = localStorage.getItem(browserIdKey);
-  if (existingId) {
-    return existingId;
-  }
-  const newId = crypto.randomUUID();
-  localStorage.setItem(browserIdKey, newId);
-  return newId;
-}
-
-const ReportForm = () => {
+const ReportForm = ({ citizen, authReady }) => {
   // --- Form State ---
   const [category, setCategory] = useState('Pothole');
   const [severity, setSeverity] = useState('Medium');
@@ -74,6 +62,11 @@ const ReportForm = () => {
     e.preventDefault();
 
     // Validation: Ensure we have a location before submitting
+    if (!citizen) {
+      alert('Please log in before submitting a report.');
+      return;
+    }
+
     if (!deviceLocation || !problemLocation) {
       alert('Cannot submit: Location not yet acquired. Please wait or enable GPS.');
       return;
@@ -87,8 +80,7 @@ const ReportForm = () => {
       long: problemLocation.long,
       device_lat: deviceLocation.lat,
       device_long: deviceLocation.long,
-      device_accuracy: deviceLocation.accuracy,
-      browser_id: getBrowserId()
+      device_accuracy: deviceLocation.accuracy
     };
 
     try {
@@ -110,6 +102,10 @@ const ReportForm = () => {
 
     } catch (error) {
       console.error('Error submitting report:', error);
+      if (error.response && error.response.status === 401) {
+        alert('Please log in before submitting a report.');
+        return;
+      }
       alert('Failed to submit report. Check console.');
     }
   };
@@ -177,10 +173,15 @@ const ReportForm = () => {
         <textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="E.g., Near the main gate..." style={{ width: '100%', padding: '8px', marginTop: '5px', height: '60px' }} />
       </label>
 
-      {/* Disable button until location is ready */}
-      <button type="submit" disabled={!deviceLocation || !problemLocation} style={{ padding: '10px', backgroundColor: deviceLocation && problemLocation ? '#007bff' : '#ccc', color: 'white', border: 'none', borderRadius: '4px', cursor: deviceLocation && problemLocation ? 'pointer' : 'not-allowed', fontSize: '16px', marginTop: '10px' }}>
-        {deviceLocation && problemLocation ? 'Submit Report' : 'Waiting for GPS...'}
-      </button>
+      {!authReady && <p>Checking your login...</p>}
+      {authReady && !citizen && (
+        <p>Please <Link to="/login">log in</Link> before submitting a report. New here? <Link to="/register">Create an account</Link>.</p>
+      )}
+      {authReady && citizen && (
+        <button type="submit" disabled={!deviceLocation || !problemLocation} style={{ padding: '10px', backgroundColor: deviceLocation && problemLocation ? '#007bff' : '#ccc', color: 'white', border: 'none', borderRadius: '4px', cursor: deviceLocation && problemLocation ? 'pointer' : 'not-allowed', fontSize: '16px', marginTop: '10px' }}>
+          {deviceLocation && problemLocation ? 'Submit Report' : 'Waiting for GPS...'}
+        </button>
+      )}
 
       {!deviceLocation && !locationError && (
         <p style={{fontSize: '0.8em', color: 'gray'}}>Please allow location access in your browser to submit a report.</p>
