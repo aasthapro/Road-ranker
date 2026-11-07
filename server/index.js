@@ -1,16 +1,48 @@
 const express = require('express');
 const cors = require('cors');
+const session = require('express-session');
+const PgSession = require('connect-pg-simple')(session);
 const db = require('./db'); // Connects to your PostgreSQL pool
+const authRouter = require('./auth');
 
 // 1. Import your priority calculation module
 const calculatePriorityScore = require('./utils/priorityCalculator');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+const clientOrigin = process.env.CLIENT_ORIGIN || 'http://localhost:3000';
+
+if (!process.env.SESSION_SECRET) {
+  console.error('Missing session setting: SESSION_SECRET.');
+  console.error('From the server folder, start the app with: npm start');
+  process.exit(1);
+}
 
 // Middleware
-app.use(cors());
+// The citizen app on localhost:3000 may send the login cookie. Other sites may not.
+app.use(cors({
+  origin: clientOrigin,
+  credentials: true,
+}));
 app.use(express.json());
+app.use(session({
+  store: new PgSession({
+    pool: db,
+    tableName: 'session',
+    createTableIfMissing: true,
+  }),
+  name: 'roadranker.sid',
+  secret: process.env.SESSION_SECRET,
+  resave: false,
+  saveUninitialized: false,
+  cookie: {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: false,
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+  },
+}));
+app.use('/api/auth', authRouter);
 
 // --- GET endpoint to fetch all reports sorted by Priority Score ---
 app.get("/api/reports", async (req, res) => {
