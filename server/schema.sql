@@ -59,6 +59,16 @@ END $$;
 ALTER TABLE reports
   ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id) ON DELETE RESTRICT;
 
+-- A new report filed even though a nearby open report of the same category was shown.
+-- One row per nearby report the citizen chose to keep separate.
+CREATE TABLE IF NOT EXISTS report_overrides (
+  id SERIAL PRIMARY KEY,
+  report_id INTEGER NOT NULL REFERENCES reports(id) ON DELETE RESTRICT,
+  matched_report_id INTEGER NOT NULL REFERENCES reports(id) ON DELETE RESTRICT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 -- One row each time a logged-in citizen counts toward a report.
 -- The primary key blocks the same citizen from counting twice for the same report.
 CREATE TABLE IF NOT EXISTS report_confirmations (

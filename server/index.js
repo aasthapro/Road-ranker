@@ -97,11 +97,7 @@ function isSameOpenProblem(report, fields) {
   if (!report || report.status === 'Resolved') {
     return false;
   }
-  if (report.category !== fields.category || report.severity !== fields.severity) {
-    return false;
-  }
-  const ageMs = Date.now() - new Date(report.submission_timestamp).getTime();
-  if (ageMs > 24 * 60 * 60 * 1000) {
+  if (report.category !== fields.category) {
     return false;
   }
   const distance = distanceMetres(
@@ -116,10 +112,8 @@ async function findCandidateReports(fields) {
             submission_timestamp, confirmation_count
      FROM reports
      WHERE category = $1
-       AND severity = $2
-       AND status IS DISTINCT FROM 'Resolved'
-       AND submission_timestamp > NOW() - INTERVAL '24 hours'`,
-    [fields.category, fields.severity]
+       AND status IS DISTINCT FROM 'Resolved'`,
+    [fields.category]
   );
 
   return result.rows
@@ -137,6 +131,7 @@ async function findCandidateReports(fields) {
     }))
     .filter((report) => report.matches)
     .sort((a, b) => a.distance_metres - b.distance_metres)
+    .slice(0, 5)
     .map(({ matches, ...candidate }) => candidate);
 }
 
@@ -163,6 +158,31 @@ async function createCitizenReport(client, fields) {
     [inserted.rows[0].id, fields.userId]
   );
   return inserted.rows[0];
+}
+
+// The citizen said this is a different problem. Keep their new report, and record which open reports were nearby.
+async function createSeparateReport(client, fields, userId, candidateIds) {
+  const stillMatching = [];
+  const orderedIds = [...candidateIds].sort((a, b) => a - b);
+  for (const candidateId of orderedIds) {
+    const locked = await client.query(
+      "SELECT * FROM reports WHERE id = $1 FOR UPDATE",
+      [candidateId]
+    );
+    if (isSameOpenProblem(locked.rows[0], fields)) {
+      stillMatching.push(locked.rows[0].id);
+    }
+  }
+
+  const newReport = await createCitizenReport(client, { ...fields, userId });
+  for (const matchedId of stillMatching) {
+    await client.query(
+      `INSERT INTO report_overrides (report_id, matched_report_id, user_id)
+       VALUES ($1, $2, $3)`,
+      [newReport.id, matchedId, userId]
+    );
+  }
+  return { report: newReport, overrideCount: stillMatching.length };
 }
 
 async function confirmCitizenReport(client, fields, userId, reportId) {
@@ -348,13 +368,17 @@ app.post("/api/reports", async (req, res) => {
     }
 
     if (decision === "new") {
-      const newReport = await withReportTransaction((client) => createCitizenReport(client, { ...fields, userId }));
-      console.log("New unique report created with priority score:", newReport.priority_score);
+      const nearby = await findCandidateReports(fields);
+      const created = await withReportTransaction((client) =>
+        createSeparateReport(client, fields, userId, nearby.map((candidate) => candidate.id))
+      );
+      console.log("New report created with priority score:", created.report.priority_score);
       return res.json({
         message: "New report submitted successfully!",
-        report: reportForClient(newReport),
+        report: reportForClient(created.report),
         isDuplicate: false,
-        alreadyConfirmed: false
+        alreadyConfirmed: false,
+        overrideCount: created.overrideCount
       });
     }
 
@@ -467,7 +491,20 @@ async function ensureUserRoleColumn() {
   `);
 }
 
+async function ensureReportOverrides() {
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS report_overrides (
+      id SERIAL PRIMARY KEY,
+      report_id INTEGER NOT NULL REFERENCES reports(id) ON DELETE RESTRICT,
+      matched_report_id INTEGER NOT NULL REFERENCES reports(id) ON DELETE RESTRICT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+}
+
 ensureUserRoleColumn()
+  .then(() => ensureReportOverrides())
   .then(() => {
     app.listen(PORT, () => {
       console.log(`Server is running on port ${PORT}`);

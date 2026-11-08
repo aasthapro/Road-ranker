@@ -223,6 +223,11 @@ const ReportForm = ({ citizen, authReady }) => {
                 #{candidate.id} {candidate.category}, {candidate.severity}, {candidate.distance_metres} m away
                 {candidate.description ? ` — ${candidate.description}` : ''}
               </div>
+              {candidate.severity !== matchPrompt.payload.severity && (
+                <div style={{ fontSize: '0.8em', color: '#6b4e00' }}>
+                  You chose {matchPrompt.payload.severity}. This report is {candidate.severity}.
+                </div>
+              )}
               <button
                 type="button"
                 disabled={submitting}
