@@ -5,6 +5,7 @@ import './App.css';
 import Navbar from './components/Navbar';
 import ReportForm from './components/Reportform';
 import AdminDashboard from './components/AdminDashboard';
+import MyReports from './components/MyReports';
 import AuthForm from './components/AuthForm';
 
 function App() {
@@ -35,6 +36,7 @@ function App() {
 
         <Routes>
           <Route path="/" element={<ReportForm citizen={citizen} authReady={authReady} />} />
+          <Route path="/my-reports" element={<MyReports citizen={citizen} authReady={authReady} />} />
           <Route path="/login" element={<AuthForm mode="login" onLoggedIn={setCitizen} />} />
           <Route path="/register" element={<AuthForm mode="register" />} />
           <Route path="/admin" element={<AdminDashboard citizen={citizen} authReady={authReady} />} />

@@ -74,6 +74,28 @@ app.get("/api/reports", async (req, res) => {
   }
 });
 
+// Reports filed by the logged-in citizen, newest first.
+app.get("/api/reports/mine", async (req, res) => {
+  if (!req.session.userId) {
+    return res.status(401).json({ error: "You are not logged in." });
+  }
+
+  try {
+    const mine = await db.query(
+      `SELECT id, category, severity, description, lat, long, submission_timestamp,
+              status, confirmation_count, priority_score
+       FROM reports
+       WHERE user_id = $1
+       ORDER BY submission_timestamp DESC, id DESC`,
+      [req.session.userId]
+    );
+    res.json(mine.rows);
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).json({ error: "Server Error" });
+  }
+});
+
 // Straight-line distance between two map points, in metres.
 function distanceMetres(lat1, lon1, lat2, lon2) {
   const earthRadius = 6371000;
