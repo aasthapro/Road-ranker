@@ -1,5 +1,9 @@
 const express = require('express');
 const cors = require('cors');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const multer = require('multer');
 const session = require('express-session');
 const PgSession = require('connect-pg-simple')(session);
 const db = require('./db'); // Connects to your PostgreSQL pool
@@ -26,6 +30,7 @@ app.use(cors({
   credentials: true,
 }));
 app.use(express.json());
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 app.use(session({
   store: new PgSession({
     pool: db,
@@ -83,7 +88,7 @@ app.get("/api/reports/mine", async (req, res) => {
   try {
     const mine = await db.query(
       `SELECT id, category, severity, description, lat, long, submission_timestamp,
-              status, confirmation_count, priority_score
+              status, confirmation_count, priority_score, photo_url
        FROM reports
        WHERE user_id = $1
        ORDER BY submission_timestamp DESC, id DESC`,
@@ -158,28 +163,90 @@ async function findCandidateReports(fields) {
 }
 
 // Saves a new report and counts the logged-in citizen as its first confirmation.
+function photoExtension(buffer) {
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return '.jpg';
+  }
+  if (buffer.length >= 8 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
+    return '.png';
+  }
+  if (buffer.length >= 12 && buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP') {
+    return '.webp';
+  }
+  return null;
+}
+
+function writeReportPhoto(file) {
+  const extension = photoExtension(file.buffer);
+  if (!extension) {
+    const error = new Error('Use a JPEG, PNG, or WebP photo.');
+    error.status = 400;
+    throw error;
+  }
+  const directory = path.join(__dirname, 'uploads');
+  fs.mkdirSync(directory, { recursive: true });
+  const filename = crypto.randomBytes(16).toString('hex') + extension;
+  fs.writeFileSync(path.join(directory, filename), file.buffer);
+  return { photoUrl: '/uploads/' + filename, filename };
+}
+
+function removeReportPhoto(filename) {
+  if (!filename) {
+    return;
+  }
+  fs.rmSync(path.join(__dirname, 'uploads', filename), { force: true });
+}
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 2 * 1024 * 1024, files: 1 },
+});
+
+function uploadReportPhoto(req, res, next) {
+  upload.single('photo')(req, res, (err) => {
+    if (!err) {
+      return next();
+    }
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      return res.status(400).json({ error: 'Use a photo of 2 MB or smaller.' });
+    }
+    return res.status(400).json({ error: 'Use a JPEG, PNG, or WebP photo.' });
+  });
+}
+
 async function createCitizenReport(client, fields) {
   const initialPriorityScore = calculatePriorityScore({
     severity: fields.severity,
     created_at: new Date(),
     confirmation_count: 1
   });
-  const inserted = await client.query(
-    `INSERT INTO reports (
-      category, severity, description, lat, long, device_lat, device_long,
-      device_accuracy, priority_score, user_id
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
-    [
-      fields.category, fields.severity, fields.description, fields.lat, fields.long,
-      fields.device_lat, fields.device_long, fields.device_accuracy,
-      initialPriorityScore, fields.userId
-    ]
-  );
-  await client.query(
-    `INSERT INTO report_confirmations (report_id, user_id) VALUES ($1, $2)`,
-    [inserted.rows[0].id, fields.userId]
-  );
-  return inserted.rows[0];
+  let savedPhoto = null;
+  if (fields.photo) {
+    savedPhoto = writeReportPhoto(fields.photo);
+  }
+  try {
+    const inserted = await client.query(
+      `INSERT INTO reports (
+        category, severity, description, lat, long, device_lat, device_long,
+        device_accuracy, priority_score, user_id, photo_url
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
+      [
+        fields.category, fields.severity, fields.description, fields.lat, fields.long,
+        fields.device_lat, fields.device_long, fields.device_accuracy,
+        initialPriorityScore, fields.userId, savedPhoto ? savedPhoto.photoUrl : null
+      ]
+    );
+    await client.query(
+      `INSERT INTO report_confirmations (report_id, user_id) VALUES ($1, $2)`,
+      [inserted.rows[0].id, fields.userId]
+    );
+    return inserted.rows[0];
+  } catch (err) {
+    if (savedPhoto) {
+      removeReportPhoto(savedPhoto.filename);
+    }
+    throw err;
+  }
 }
 
 // The citizen said this is a different problem. Keep their new report, and record which open reports were nearby.
@@ -370,7 +437,7 @@ function normalizeReportBody(body) {
 }
 
 // --- POST endpoint to submit or confirm a report with smart deduplication & priority scoring ---
-app.post("/api/reports", async (req, res) => {
+app.post("/api/reports", uploadReportPhoto, async (req, res) => {
   if (!req.session.userId) {
     return res.status(401).json({ error: "You are not logged in." });
   }
@@ -382,6 +449,7 @@ app.post("/api/reports", async (req, res) => {
 
   const { decision, reportId, fields } = parsed;
   const userId = req.session.userId;
+  const fieldsForCreate = { ...fields, photo: req.file || null, userId };
 
   try {
     if (decision === "same") {
@@ -392,7 +460,7 @@ app.post("/api/reports", async (req, res) => {
     if (decision === "new") {
       const nearby = await findCandidateReports(fields);
       const created = await withReportTransaction((client) =>
-        createSeparateReport(client, fields, userId, nearby.map((candidate) => candidate.id))
+        createSeparateReport(client, fieldsForCreate, userId, nearby.map((candidate) => candidate.id))
       );
       console.log("New report created with priority score:", created.report.priority_score);
       return res.json({
@@ -413,7 +481,7 @@ app.post("/api/reports", async (req, res) => {
       return res.json({ needsDecision: true, candidates });
     }
 
-    const newReport = await withReportTransaction((client) => createCitizenReport(client, { ...fields, userId }));
+    const newReport = await withReportTransaction((client) => createCitizenReport(client, fieldsForCreate));
     console.log("New unique report created with priority score:", newReport.priority_score);
     return res.json({
       message: "New report submitted successfully!",

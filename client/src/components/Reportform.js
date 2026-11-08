@@ -19,6 +19,10 @@ const ReportForm = ({ citizen, authReady }) => {
   const [locationStatus, setLocationStatus] = useState('Waiting for location...');
   const [locationError, setLocationError] = useState(null);
   const [matchPrompt, setMatchPrompt] = useState(null);
+  const [photo, setPhoto] = useState(null);
+  const [photoPreview, setPhotoPreview] = useState('');
+  const [photoError, setPhotoError] = useState('');
+  const photoInputRef = useRef(null);
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
 
@@ -68,6 +72,16 @@ const ReportForm = ({ citizen, authReady }) => {
 
   }, []); // Empty dependency array means this runs once when component mounts
 
+  useEffect(() => {
+    if (!photo) {
+      setPhotoPreview('');
+      return undefined;
+    }
+    const previewUrl = URL.createObjectURL(photo);
+    setPhotoPreview(previewUrl);
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [photo]);
+
   const explainResult = (data) => {
     if (data.alreadyConfirmed) {
       alert('You already confirmed this nearby report. It was not counted again.');
@@ -81,6 +95,11 @@ const ReportForm = ({ citizen, authReady }) => {
     setCategory('Pothole');
     setSeverity('Medium');
     setDescription('');
+    setPhoto(null);
+    setPhotoError('');
+    if (photoInputRef.current) {
+      photoInputRef.current.value = '';
+    }
     setMatchPrompt(null);
   };
 
@@ -91,7 +110,16 @@ const ReportForm = ({ citizen, authReady }) => {
     submittingRef.current = true;
     setSubmitting(true);
     try {
-      const response = await axios.post('http://localhost:5000/api/reports', payload);
+      const body = new FormData();
+      Object.entries(payload).forEach(([key, value]) => {
+        if (value !== undefined && value !== null) {
+          body.append(key, String(value));
+        }
+      });
+      if (photo) {
+        body.append('photo', photo);
+      }
+      const response = await axios.post('http://localhost:5000/api/reports', body);
       if (response.data.needsDecision) {
         setMatchPrompt({ payload, candidates: response.data.candidates });
         return;
@@ -202,6 +230,44 @@ const ReportForm = ({ citizen, authReady }) => {
         <strong>Optional Description:</strong>
         <textarea value={description} onChange={(e) => setDescription(e.target.value)} maxLength={1000} placeholder="E.g., Near the main gate..." style={{ width: '100%', padding: '8px', marginTop: '5px', height: '60px' }} />
       </label>
+
+      <label>
+        <strong>Optional photo:</strong>
+        <input
+          ref={photoInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          onChange={(event) => {
+            const file = event.target.files && event.target.files[0];
+            if (!file) {
+              setPhoto(null);
+              setPhotoError('');
+              return;
+            }
+            const allowed = ['image/jpeg', 'image/png', 'image/webp'];
+            if (!allowed.includes(file.type)) {
+              setPhoto(null);
+              setPhotoError('Use a JPEG, PNG, or WebP photo.');
+              event.target.value = '';
+              return;
+            }
+            if (file.size > 2 * 1024 * 1024) {
+              setPhoto(null);
+              setPhotoError('Use a photo of 2 MB or smaller.');
+              event.target.value = '';
+              return;
+            }
+            setPhoto(file);
+            setPhotoError('');
+          }}
+          style={{ display: 'block', marginTop: '5px' }}
+        />
+      </label>
+      <p style={{ fontSize: '0.75em', color: '#666', margin: 0 }}>One image, up to 2 MB. It is saved when a new report is created.</p>
+      {photoError && <p style={{ fontSize: '0.8em', color: '#990000', margin: 0 }}>{photoError}</p>}
+      {photoPreview && (
+        <img src={photoPreview} alt="Selected report" style={{ maxWidth: '100%', maxHeight: 140, objectFit: 'cover', borderRadius: 4 }} />
+      )}
 
       {!authReady && <p>Checking your login...</p>}
       {authReady && !citizen && (

@@ -55,6 +55,13 @@ const AdminMap = ({ reports }) => {
                 <strong>#{report.id} {report.category}</strong>
                 <div>{report.severity} · {report.status || 'Pending'}</div>
                 {report.description && <div>{report.description}</div>}
+                {report.photo_url && (
+                  <img
+                    src={`http://localhost:5000${report.photo_url}`}
+                    alt=""
+                    style={{ display: 'block', marginTop: 6, maxWidth: 200 }}
+                  />
+                )}
                 <div>
                   {Number(report.lat).toFixed(5)}, {Number(report.long).toFixed(5)}
                 </div>

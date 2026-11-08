@@ -67,6 +67,13 @@ const MyReports = ({ citizen, authReady }) => {
                   {report.description && (
                     <div style={{ fontSize: '0.85em', color: '#555' }}>{report.description}</div>
                   )}
+                  {report.photo_url && (
+                    <img
+                      src={`http://localhost:5000${report.photo_url}`}
+                      alt=""
+                      style={{ display: 'block', marginTop: 6, maxWidth: 160, borderRadius: 4 }}
+                    />
+                  )}
                 </td>
                 <td style={{ padding: '10px' }}>{report.severity}</td>
                 <td style={{ padding: '10px', fontWeight: 'bold', color: report.status === 'Resolved' ? 'green' : '#007bff' }}>
