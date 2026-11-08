@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import axios from 'axios';
+import AdminMap from './AdminMap';
 
 const AdminDashboard = ({ citizen, authReady }) => {
   const [reports, setReports] = useState([]);
@@ -78,6 +79,11 @@ const AdminDashboard = ({ citizen, authReady }) => {
           </button>
         ))}
       </div>
+
+      <AdminMap reports={filteredReports} />
+      <p style={{ fontSize: '0.85em', color: '#555', marginTop: 0 }}>
+        Pins follow the status filter. Open a pin for the description, coordinates, and status.
+      </p>
 
       {/* Reports Table */}
       <table style={{ width: '100%', borderCollapse: 'collapse', backgroundColor: 'white', boxShadow: '0 2px 4px rgba(0,0,0,0.1)' }}>
