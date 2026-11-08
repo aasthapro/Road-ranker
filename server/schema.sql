@@ -30,13 +30,30 @@ CREATE TABLE IF NOT EXISTS reports (
 ALTER TABLE reports ADD COLUMN IF NOT EXISTS confirmed_by TEXT;
 
 -- One row per citizen. password_hash is the scrambled password, not the password itself.
+-- role is citizen or admin. New accounts are citizens.
+-- To grant admin access, put the email in ADMIN_EMAILS in server/.env and log in again.
 CREATE TABLE IF NOT EXISTS users (
   id SERIAL PRIMARY KEY,
   full_name VARCHAR(100) NOT NULL,
   email VARCHAR(255) NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
-  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+  role VARCHAR(20) NOT NULL DEFAULT 'citizen',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT users_role_check CHECK (role IN ('citizen', 'admin'))
 );
+
+-- Existing accounts stay citizens until an email is listed in ADMIN_EMAILS.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'citizen';
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'users_role_check'
+  ) THEN
+    ALTER TABLE users
+      ADD CONSTRAINT users_role_check CHECK (role IN ('citizen', 'admin'));
+  END IF;
+END $$;
 
 -- Which citizen filed the report. Empty for reports saved before accounts existed.
 ALTER TABLE reports

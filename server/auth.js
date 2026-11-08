@@ -15,6 +15,27 @@ function isEmail(value) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
+// Emails listed in server/.env. Compared after trimming and lowercasing.
+function designatedAdminEmails() {
+  return String(process.env.ADMIN_EMAILS || '')
+    .split(',')
+    .map((value) => cleanEmail(value))
+    .filter(Boolean);
+}
+
+function roleForEmail(email) {
+  return designatedAdminEmails().includes(email) ? 'admin' : 'citizen';
+}
+
+function publicUser(user) {
+  return {
+    id: user.id,
+    full_name: user.full_name,
+    email: user.email,
+    role: user.role,
+  };
+}
+
 // Register stores a new citizen. It does not log them in.
 router.post('/register', async (req, res) => {
   const fullName = typeof req.body.full_name === 'string' ? req.body.full_name.trim() : '';
@@ -34,10 +55,10 @@ router.post('/register', async (req, res) => {
   try {
     const passwordHash = await bcrypt.hash(password, 10);
     const result = await db.query(
-      `INSERT INTO users (full_name, email, password_hash)
-       VALUES ($1, $2, $3)
-       RETURNING id, full_name, email`,
-      [fullName, email, passwordHash]
+      `INSERT INTO users (full_name, email, password_hash, role)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id, full_name, email, role`,
+      [fullName, email, passwordHash, roleForEmail(email)]
     );
     return res.status(201).json({
       message: 'Account created. You can log in now.',
@@ -64,13 +85,18 @@ router.post('/login', async (req, res) => {
 
   try {
     const result = await db.query(
-      'SELECT id, full_name, email, password_hash FROM users WHERE email = $1',
+      'SELECT id, full_name, email, role, password_hash FROM users WHERE email = $1',
       [email]
     );
     const user = result.rows[0];
     const passwordMatches = user ? await bcrypt.compare(password, user.password_hash) : false;
     if (!user || !passwordMatches) {
       return res.status(401).json(invalid);
+    }
+
+    if (roleForEmail(email) === 'admin' && user.role !== 'admin') {
+      await db.query(`UPDATE users SET role = 'admin' WHERE id = $1`, [user.id]);
+      user.role = 'admin';
     }
 
     req.session.regenerate((regenErr) => {
@@ -82,11 +108,7 @@ router.post('/login', async (req, res) => {
         if (saveErr) {
           return res.status(500).json({ error: 'Server Error' });
         }
-        return res.json({
-          id: user.id,
-          full_name: user.full_name,
-          email: user.email,
-        });
+        return res.json(publicUser(user));
       });
     });
   } catch (err) {
@@ -113,7 +135,7 @@ router.get('/me', async (req, res) => {
 
   try {
     const result = await db.query(
-      'SELECT id, full_name, email FROM users WHERE id = $1',
+      'SELECT id, full_name, email, role FROM users WHERE id = $1',
       [req.session.userId]
     );
     if (result.rows.length === 0) {
@@ -126,4 +148,29 @@ router.get('/me', async (req, res) => {
   }
 });
 
+// Status changes read the role from the database on each request.
+async function requireAdmin(req, res, next) {
+  if (!req.session.userId) {
+    return res.status(401).json({ error: 'You are not logged in.' });
+  }
+
+  try {
+    const result = await db.query(
+      'SELECT role FROM users WHERE id = $1',
+      [req.session.userId]
+    );
+    if (result.rows.length === 0) {
+      return res.status(401).json({ error: 'You are not logged in.' });
+    }
+    if (result.rows[0].role !== 'admin') {
+      return res.status(403).json({ error: 'Admin access is required.' });
+    }
+    return next();
+  } catch (err) {
+    console.error(err.message);
+    return res.status(500).json({ error: 'Server Error' });
+  }
+}
+
 module.exports = router;
+module.exports.requireAdmin = requireAdmin;

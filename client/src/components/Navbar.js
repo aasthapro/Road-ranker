@@ -7,9 +7,11 @@ const Navbar = ({ citizen, onLogout }) => {
       <Link to="/" style={{ marginRight: '20px', textDecoration: 'none', fontWeight: 'bold' }}>
         Citizen Portal (Submit Report)
       </Link>
-      <Link to="/admin" style={{ marginRight: '20px', textDecoration: 'none', fontWeight: 'bold' }}>
-        Admin Dashboard
-      </Link>
+      {citizen && citizen.role === 'admin' && (
+        <Link to="/admin" style={{ marginRight: '20px', textDecoration: 'none', fontWeight: 'bold' }}>
+          Admin Dashboard
+        </Link>
+      )}
       {citizen ? (
         <span>
           <strong>{citizen.full_name}</strong>

@@ -4,6 +4,7 @@ const session = require('express-session');
 const PgSession = require('connect-pg-simple')(session);
 const db = require('./db'); // Connects to your PostgreSQL pool
 const authRouter = require('./auth');
+const requireAdmin = authRouter.requireAdmin;
 
 // 1. Import your priority calculation module
 const calculatePriorityScore = require('./utils/priorityCalculator');
@@ -44,11 +45,28 @@ app.use(session({
 }));
 app.use('/api/auth', authRouter);
 
+// Columns a citizen or the admin queue may see. user_id stays in the database.
+const publicReportColumns = `
+  id, category, severity, description, photo_url, lat, long,
+  device_lat, device_long, device_accuracy, submission_timestamp,
+  status, confirmation_count, priority_score
+`;
+
+function reportForClient(report) {
+  if (!report) {
+    return report;
+  }
+  const { user_id, confirmed_by, ...rest } = report;
+  return rest;
+}
+
 // --- GET endpoint to fetch all reports sorted by Priority Score ---
 app.get("/api/reports", async (req, res) => {
   try {
     // Sort highest priority scores first
-    const allReports = await db.query("SELECT * FROM reports ORDER BY priority_score DESC");
+    const allReports = await db.query(
+      `SELECT ${publicReportColumns} FROM reports ORDER BY priority_score DESC`
+    );
     res.json(allReports.rows);
   } catch (err) {
     console.error(err.message);
@@ -170,7 +188,7 @@ async function confirmCitizenReport(client, fields, userId, reportId) {
   if (inserted.rows.length === 0) {
     return {
       message: "You already confirmed this nearby report.",
-      report: matched,
+      report: reportForClient(matched),
       isDuplicate: true,
       alreadyConfirmed: true
     };
@@ -192,7 +210,7 @@ async function confirmCitizenReport(client, fields, userId, reportId) {
   console.log(`Nearby report ${matched.id} confirmed by user ${userId}. Priority score updated.`);
   return {
     message: "Report confirmed successfully!",
-    report: updatedReport.rows[0],
+    report: reportForClient(updatedReport.rows[0]),
     isDuplicate: true,
     alreadyConfirmed: false
   };
@@ -213,19 +231,100 @@ async function withReportTransaction(work) {
   }
 }
 
+const reportCategories = ["Pothole", "Waterlogging", "Damaged Road Sign", "Street Light Out", "Other"];
+const reportSeverities = ["Low", "Medium", "High"];
+const maxDescriptionLength = 1000;
+
+function readCoordinate(value, minimum, maximum) {
+  if (typeof value === "string" && value.trim() !== "") {
+    value = Number(value);
+  }
+  if (typeof value !== "number" || !Number.isFinite(value) || value < minimum || value > maximum) {
+    return null;
+  }
+  return value;
+}
+
+// Keeps stored reports inside the choices the citizen form already offers.
+function normalizeReportBody(body) {
+  if (!reportCategories.includes(body.category)) {
+    return { error: "Choose a problem category from the list." };
+  }
+  if (!reportSeverities.includes(body.severity)) {
+    return { error: "Choose Low, Medium, or High severity." };
+  }
+
+  const lat = readCoordinate(body.lat, -90, 90);
+  const long = readCoordinate(body.long, -180, 180);
+  if (lat === null || long === null) {
+    return { error: "The problem pin needs a valid latitude and longitude." };
+  }
+
+  const deviceLat = readCoordinate(body.device_lat, -90, 90);
+  const deviceLong = readCoordinate(body.device_long, -180, 180);
+  if (deviceLat === null || deviceLong === null) {
+    return { error: "The phone GPS reading needs a valid latitude and longitude." };
+  }
+
+  const accuracyNumber = typeof body.device_accuracy === "string" && body.device_accuracy.trim() !== ""
+    ? Number(body.device_accuracy)
+    : body.device_accuracy;
+  if (typeof accuracyNumber !== "number" || !Number.isFinite(accuracyNumber) || accuracyNumber < 0 || accuracyNumber > 100000) {
+    return { error: "The phone GPS accuracy is not valid." };
+  }
+
+  let description = "";
+  if (body.description !== undefined && body.description !== null && body.description !== "") {
+    if (typeof body.description !== "string") {
+      return { error: "Description must be text." };
+    }
+    description = body.description.trim();
+    if (description.length > maxDescriptionLength) {
+      return { error: "Keep the description to 1000 characters or fewer." };
+    }
+  }
+
+  let reportId = null;
+  if (body.decision === "same") {
+    reportId = Number(body.report_id);
+    if (!Number.isInteger(reportId) || reportId < 1) {
+      return { error: "Choose the nearby report you are confirming." };
+    }
+  }
+
+  return {
+    decision: body.decision,
+    reportId,
+    fields: {
+      category: body.category,
+      severity: body.severity,
+      description,
+      lat,
+      long,
+      device_lat: deviceLat,
+      device_long: deviceLong,
+      device_accuracy: Math.round(accuracyNumber),
+    },
+  };
+}
+
 // --- POST endpoint to submit or confirm a report with smart deduplication & priority scoring ---
 app.post("/api/reports", async (req, res) => {
   if (!req.session.userId) {
     return res.status(401).json({ error: "You are not logged in." });
   }
 
-  const { category, severity, description, lat, long, device_lat, device_long, device_accuracy, decision, report_id } = req.body;
+  const parsed = normalizeReportBody(req.body || {});
+  if (parsed.error) {
+    return res.status(400).json({ error: parsed.error });
+  }
+
+  const { decision, reportId, fields } = parsed;
   const userId = req.session.userId;
-  const fields = { category, severity, description, lat, long, device_lat, device_long, device_accuracy };
 
   try {
     if (decision === "same") {
-      const result = await withReportTransaction((client) => confirmCitizenReport(client, fields, userId, report_id));
+      const result = await withReportTransaction((client) => confirmCitizenReport(client, fields, userId, reportId));
       return res.json(result);
     }
 
@@ -234,7 +333,7 @@ app.post("/api/reports", async (req, res) => {
       console.log("New unique report created with priority score:", newReport.priority_score);
       return res.json({
         message: "New report submitted successfully!",
-        report: newReport,
+        report: reportForClient(newReport),
         isDuplicate: false,
         alreadyConfirmed: false
       });
@@ -253,7 +352,7 @@ app.post("/api/reports", async (req, res) => {
     console.log("New unique report created with priority score:", newReport.priority_score);
     return res.json({
       message: "New report submitted successfully!",
-      report: newReport,
+      report: reportForClient(newReport),
       isDuplicate: false,
       alreadyConfirmed: false
     });
@@ -266,14 +365,23 @@ app.post("/api/reports", async (req, res) => {
   }
 });
 
-// --- PUT endpoint to update a report's status ---
-app.put("/api/reports/:id/status", async (req, res) => {
-  const { id } = req.params;
-  const { status } = req.body; // e.g., 'Pending', 'In Progress', 'Resolved'
+const reportStatuses = ['Pending', 'In Progress', 'Resolved'];
+
+// --- PUT endpoint to update a report's status. Administrators only. ---
+app.put("/api/reports/:id/status", requireAdmin, async (req, res) => {
+  const id = Number(req.params.id);
+  const { status } = req.body;
+
+  if (!Number.isInteger(id) || id < 1) {
+    return res.status(404).json({ error: "Report not found" });
+  }
+  if (!reportStatuses.includes(status)) {
+    return res.status(400).json({ error: "Choose Pending, In Progress, or Resolved." });
+  }
 
   try {
     const updatedReport = await db.query(
-      `UPDATE reports SET status = $1 WHERE id = $2 RETURNING *`,
+      `UPDATE reports SET status = $1 WHERE id = $2 RETURNING ${publicReportColumns}`,
       [status, id]
     );
 
@@ -287,7 +395,7 @@ app.put("/api/reports/:id/status", async (req, res) => {
     });
   } catch (err) {
     console.error(err.message);
-    res.status(500).send("Server Error");
+    res.status(500).json({ error: "Server Error" });
   }
 });
 
@@ -322,7 +430,31 @@ cron.schedule('0 0 * * *', async () => {
   }
 });
 
-// Start server
-app.listen(PORT, () => {
-  console.log(`Server is running on port ${PORT}`);
-});
+// Adds the role column on databases created before admin accounts existed.
+async function ensureUserRoleColumn() {
+  await db.query(
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'citizen'`
+  );
+  await db.query(`
+    DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'users_role_check'
+      ) THEN
+        ALTER TABLE users
+          ADD CONSTRAINT users_role_check CHECK (role IN ('citizen', 'admin'));
+      END IF;
+    END $$
+  `);
+}
+
+ensureUserRoleColumn()
+  .then(() => {
+    app.listen(PORT, () => {
+      console.log(`Server is running on port ${PORT}`);
+    });
+  })
+  .catch((err) => {
+    console.error('Could not prepare the users table:', err.message);
+    process.exit(1);
+  });

@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import axios from 'axios';
 
-const AdminDashboard = () => {
+const AdminDashboard = ({ citizen, authReady }) => {
   const [reports, setReports] = useState([]);
   const [filter, setFilter] = useState('All'); // Filter state: All, Pending, In Progress, Resolved
+  const isAdmin = Boolean(citizen && citizen.role === 'admin');
 
   const fetchReports = async () => {
     try {
@@ -16,8 +18,10 @@ const AdminDashboard = () => {
   };
 
   useEffect(() => {
-    fetchReports();
-  }, []);
+    if (isAdmin) {
+      fetchReports();
+    }
+  }, [isAdmin]);
 
   // Function to handle status change
   const handleStatusChange = async (id, newStatus) => {
@@ -27,9 +31,22 @@ const AdminDashboard = () => {
       fetchReports(); // Refresh the list
     } catch (err) {
       console.error('Error updating status:', err);
-      alert('Failed to update status.');
+      const serverMessage = err.response && err.response.data && err.response.data.error;
+      alert(serverMessage || 'Failed to update status.');
     }
   };
+
+  if (!authReady) {
+    return <p style={{ textAlign: 'center' }}>Checking your login...</p>;
+  }
+
+  if (!isAdmin) {
+    return (
+      <p style={{ textAlign: 'center' }}>
+        This page is for administrators. <Link to="/">Back to the citizen portal</Link>
+      </p>
+    );
+  }
 
   // Filter reports based on selected tab
   const filteredReports = reports.filter((report) => {

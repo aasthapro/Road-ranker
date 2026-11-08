@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import axios from 'axios';
 import MapComponent from './Mapcomponent';
@@ -16,6 +16,8 @@ const ReportForm = ({ citizen, authReady }) => {
   const [locationStatus, setLocationStatus] = useState('Waiting for location...');
   const [locationError, setLocationError] = useState(null);
   const [matchPrompt, setMatchPrompt] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   // --- Step 1: Get Location on Load ---
   useEffect(() => {

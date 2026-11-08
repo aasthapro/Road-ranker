@@ -37,7 +37,7 @@ function App() {
           <Route path="/" element={<ReportForm citizen={citizen} authReady={authReady} />} />
           <Route path="/login" element={<AuthForm mode="login" onLoggedIn={setCitizen} />} />
           <Route path="/register" element={<AuthForm mode="register" />} />
-          <Route path="/admin" element={<AdminDashboard />} />
+          <Route path="/admin" element={<AdminDashboard citizen={citizen} authReady={authReady} />} />
         </Routes>
       </div>
     </Router>
