@@ -1,0 +1,66 @@
+# Road Ranker
+
+Citizens report road problems. An open report of the same category nearby can be confirmed instead of filed again. Administrators update status, and a priority score orders the queue.
+
+## What is included
+
+- Register, log in, and log out with a session cookie.
+- File a report on a map. If the browser denies GPS, the map still opens so the pin can be placed.
+- One optional photo per new report (JPEG, PNG, or WebP, up to 2 MB).
+- A prompt when a nearby open report of the same category already exists. Confirming it adds one confirmation. Choosing a different problem stores a separate report.
+- My Reports, with the current status.
+- An admin queue and map. Only an administrator can change status.
+
+## Priority score
+
+`priority = 0.4 × severity + 0.3 × age + 0.3 × confirmations`, rounded to 3 decimals.
+
+- Severity: Low 0.2, Medium 0.6, High 1.0. Any other value is scored as Low.
+- Age: whole days since the report was filed, divided by 30 and capped at 1.
+- Confirmations: `log10(1 + count) / log10(101)`, capped at 100 confirmations.
+
+A Medium report that is 30 days old and has one confirmation scores 0.585. A High report filed today with one confirmation scores 0.445. The older Medium report ranks higher. Scores are stored when a report is created or confirmed, and again each night for reports that are not Resolved.
+
+## Requirements
+
+- Node.js 20 or newer
+- PostgreSQL
+- npm
+
+## Setup
+
+From the project folder:
+
+```bash
+psql -U postgres -c "CREATE DATABASE road_ranker_db;"
+psql -U postgres -d road_ranker_db -f server/schema.sql
+```
+
+Copy `server/.env.example` to `server/.env` and set the database password and `SESSION_SECRET`. Put administrator emails in `ADMIN_EMAILS`, separated by commas. Those accounts become admins the next time they register or log in. An email that is removed from the list does not lose admin access.
+
+```bash
+cd server
+npm install
+npm start
+```
+
+The API listens on port 5000. In another terminal:
+
+```bash
+cd client
+npm install
+npm start
+```
+
+Open http://localhost:3000. The client calls http://localhost:5000.
+
+Uploaded photos are written to `server/uploads/` and are not committed.
+
+## Tests
+
+The priority tests do not need a database.
+
+```bash
+cd server
+npm test
+```
