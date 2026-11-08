@@ -75,6 +75,11 @@ const ReportForm = ({ citizen, authReady }) => {
   };
 
   const sendReport = async (payload) => {
+    if (submittingRef.current) {
+      return;
+    }
+    submittingRef.current = true;
+    setSubmitting(true);
     try {
       const response = await axios.post('http://localhost:5000/api/reports', payload);
       if (response.data.needsDecision) {
@@ -90,6 +95,9 @@ const ReportForm = ({ citizen, authReady }) => {
       }
       const serverMessage = error.response && error.response.data && error.response.data.error;
       alert(serverMessage || 'Failed to submit report. Check console.');
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
   };
 
@@ -179,7 +187,7 @@ const ReportForm = ({ citizen, authReady }) => {
 
       <label>
         <strong>Optional Description:</strong>
-        <textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="E.g., Near the main gate..." style={{ width: '100%', padding: '8px', marginTop: '5px', height: '60px' }} />
+        <textarea value={description} onChange={(e) => setDescription(e.target.value)} maxLength={1000} placeholder="E.g., Near the main gate..." style={{ width: '100%', padding: '8px', marginTop: '5px', height: '60px' }} />
       </label>
 
       {!authReady && <p>Checking your login...</p>}
@@ -187,8 +195,8 @@ const ReportForm = ({ citizen, authReady }) => {
         <p>Please <Link to="/login">log in</Link> before submitting a report. New here? <Link to="/register">Create an account</Link>.</p>
       )}
       {authReady && citizen && (
-        <button type="submit" disabled={!deviceLocation || !problemLocation} style={{ padding: '10px', backgroundColor: deviceLocation && problemLocation ? '#007bff' : '#ccc', color: 'white', border: 'none', borderRadius: '4px', cursor: deviceLocation && problemLocation ? 'pointer' : 'not-allowed', fontSize: '16px', marginTop: '10px' }}>
-          {deviceLocation && problemLocation ? 'Submit Report' : 'Waiting for GPS...'}
+        <button type="submit" disabled={!deviceLocation || !problemLocation || submitting} style={{ padding: '10px', backgroundColor: deviceLocation && problemLocation && !submitting ? '#007bff' : '#ccc', color: 'white', border: 'none', borderRadius: '4px', cursor: deviceLocation && problemLocation && !submitting ? 'pointer' : 'not-allowed', fontSize: '16px', marginTop: '10px' }}>
+          {submitting ? 'Submitting...' : deviceLocation && problemLocation ? 'Submit Report' : 'Waiting for GPS...'}
         </button>
       )}
 
@@ -204,8 +212,9 @@ const ReportForm = ({ citizen, authReady }) => {
               </div>
               <button
                 type="button"
+                disabled={submitting}
                 onClick={() => sendReport({ ...matchPrompt.payload, decision: 'same', report_id: candidate.id })}
-                style={{ marginTop: '4px', padding: '6px 10px', cursor: 'pointer' }}
+                style={{ marginTop: '4px', padding: '6px 10px', cursor: submitting ? 'not-allowed' : 'pointer' }}
               >
                 This is the same problem
               </button>
@@ -213,8 +222,9 @@ const ReportForm = ({ citizen, authReady }) => {
           ))}
           <button
             type="button"
+            disabled={submitting}
             onClick={() => sendReport({ ...matchPrompt.payload, decision: 'new' })}
-            style={{ padding: '6px 10px', cursor: 'pointer' }}
+            style={{ padding: '6px 10px', cursor: submitting ? 'not-allowed' : 'pointer' }}
           >
             This is a different problem
           </button>
