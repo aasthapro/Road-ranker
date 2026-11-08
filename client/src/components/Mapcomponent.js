@@ -23,7 +23,7 @@ const MapUpdater = ({ center }) => {
   return null;
 };
 
-const MapComponent = ({ lat, long, onLocationSelect }) => {
+const MapComponent = ({ lat, long, zoom = 16, onLocationSelect }) => {
   const position = [lat, long];
 
   // Handle marker drag end to update coordinates
@@ -40,7 +40,7 @@ const MapComponent = ({ lat, long, onLocationSelect }) => {
   return (
     <MapContainer 
       center={position} 
-      zoom={16} 
+      zoom={zoom} 
       style={{ height: '100%', width: '100%' }}
     >
       <MapUpdater center={position} />

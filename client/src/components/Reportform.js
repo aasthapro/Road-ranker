@@ -3,6 +3,9 @@ import { Link } from 'react-router-dom';
 import axios from 'axios';
 import MapComponent from './Mapcomponent';
 
+// Used when the browser cannot provide a phone location. Vidhana Soudha, Bengaluru.
+const fallbackCenter = { lat: 12.9716, long: 77.5946 };
+
 const ReportForm = ({ citizen, authReady }) => {
   // --- Form State ---
   const [category, setCategory] = useState('Pothole');
@@ -21,9 +24,15 @@ const ReportForm = ({ citizen, authReady }) => {
 
   // --- Step 1: Get Location on Load ---
   useEffect(() => {
+    const showFallbackMap = (message) => {
+      setProblemLocation(fallbackCenter);
+      setLocationError(message);
+      setLocationStatus('Phone location is unavailable. Drag the pin from Bengaluru to the problem.');
+    };
+
     // Check if browser supports geolocation
     if (!navigator.geolocation) {
-      setLocationStatus('Geolocation is not supported by your browser.');
+      showFallbackMap('This browser cannot read a phone location.');
       return;
     }
 
@@ -51,8 +60,7 @@ const ReportForm = ({ citizen, authReady }) => {
     // Error callback
     const onError = (error) => {
       console.error('Geolocation error:', error);
-      setLocationError(error.message);
-      setLocationStatus('Failed to get location. Please check permissions.');
+      showFallbackMap('Phone location was denied or timed out.');
     };
 
     // Request current position
@@ -65,8 +73,10 @@ const ReportForm = ({ citizen, authReady }) => {
       alert('You already confirmed this nearby report. It was not counted again.');
     } else if (data.isDuplicate) {
       alert('A similar report nearby was already logged. Your confirmation was added.');
-    } else {
+    } else if (deviceLocation) {
       alert('Report submitted successfully with real GPS location!');
+    } else {
+      alert('Report submitted. The pin was placed on the map because phone GPS was unavailable.');
     }
     setCategory('Pothole');
     setSeverity('Medium');
@@ -110,8 +120,8 @@ const ReportForm = ({ citizen, authReady }) => {
       return;
     }
 
-    if (!deviceLocation || !problemLocation) {
-      alert('Cannot submit: Location not yet acquired. Please wait or enable GPS.');
+    if (!problemLocation) {
+      alert('Cannot submit yet. Wait for the phone location, or place the pin on the map.');
       return;
     }
 
@@ -121,9 +131,9 @@ const ReportForm = ({ citizen, authReady }) => {
       description,
       lat: problemLocation.lat,
       long: problemLocation.long,
-      device_lat: deviceLocation.lat,
-      device_long: deviceLocation.long,
-      device_accuracy: deviceLocation.accuracy
+      device_lat: deviceLocation ? deviceLocation.lat : null,
+      device_long: deviceLocation ? deviceLocation.long : null,
+      device_accuracy: deviceLocation ? deviceLocation.accuracy : null
     });
   };
 
@@ -133,7 +143,7 @@ const ReportForm = ({ citizen, authReady }) => {
       <h2>Submit a Road Problem (Smart v1)</h2>
 
       {/* Geolocation Status Display */}
-      <div style={{ padding: '10px', backgroundColor: locationError ? '#ffcccc' : '#e6f7ff', borderRadius: '4px', fontSize: '0.9em', color: locationError ? '#990000' : '#0056b3', border: locationError ? '1px solid red' : 'none' }}>
+      <div style={{ padding: '10px', backgroundColor: deviceLocation ? '#e6f7ff' : locationError ? '#fff6dd' : '#e6f7ff', borderRadius: '4px', fontSize: '0.9em', color: deviceLocation ? '#0056b3' : locationError ? '#6b4e00' : '#0056b3', border: locationError && !deviceLocation ? '1px solid #e0c36a' : 'none' }}>
         <strong>Location Status:</strong> {locationStatus}
         {deviceLocation && (
           <div style={{ fontSize: '0.8em', marginTop: '5px' }}>
@@ -154,13 +164,16 @@ const ReportForm = ({ citizen, authReady }) => {
             <MapComponent
               lat={problemLocation.lat}
               long={problemLocation.long}
+              zoom={deviceLocation ? 16 : 12}
               onLocationSelect={(newLat, newLong) => {
                 setProblemLocation({ lat: newLat, long: newLong });
               }}
             />
           </div>
           <p style={{ fontSize: '0.75em', color: '#666', textAlign: 'center', margin: '5px 0' }}>
-            Drag the pin if the problem is not exactly where your phone is. The phone GPS stays the same.
+            {deviceLocation
+              ? 'Drag the pin if the problem is not exactly where your phone is. The phone GPS stays the same.'
+              : 'Drag the pin to the problem. This report will not include a phone GPS reading.'}
           </p>
         </div>
       )}
@@ -195,8 +208,8 @@ const ReportForm = ({ citizen, authReady }) => {
         <p>Please <Link to="/login">log in</Link> before submitting a report. New here? <Link to="/register">Create an account</Link>.</p>
       )}
       {authReady && citizen && (
-        <button type="submit" disabled={!deviceLocation || !problemLocation || submitting} style={{ padding: '10px', backgroundColor: deviceLocation && problemLocation && !submitting ? '#007bff' : '#ccc', color: 'white', border: 'none', borderRadius: '4px', cursor: deviceLocation && problemLocation && !submitting ? 'pointer' : 'not-allowed', fontSize: '16px', marginTop: '10px' }}>
-          {submitting ? 'Submitting...' : deviceLocation && problemLocation ? 'Submit Report' : 'Waiting for GPS...'}
+        <button type="submit" disabled={!problemLocation || submitting} style={{ padding: '10px', backgroundColor: problemLocation && !submitting ? '#007bff' : '#ccc', color: 'white', border: 'none', borderRadius: '4px', cursor: problemLocation && !submitting ? 'pointer' : 'not-allowed', fontSize: '16px', marginTop: '10px' }}>
+          {submitting ? 'Submitting...' : problemLocation ? 'Submit Report' : 'Waiting for GPS...'}
         </button>
       )}
 
@@ -231,11 +244,8 @@ const ReportForm = ({ citizen, authReady }) => {
         </div>
       )}
 
-      {!deviceLocation && !locationError && (
-        <p style={{fontSize: '0.8em', color: 'gray'}}>Please allow location access in your browser to submit a report.</p>
-      )}
-      {locationError && (
-        <p style={{fontSize: '0.8em', color: 'red'}}>Error: {locationError}. Please try again.</p>
+      {!problemLocation && !locationError && (
+        <p style={{fontSize: '0.8em', color: 'gray'}}>Please allow location access, or wait for the map so you can place the pin yourself.</p>
       )}
     </form>
   );

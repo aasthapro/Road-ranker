@@ -245,6 +245,17 @@ function readCoordinate(value, minimum, maximum) {
   return value;
 }
 
+function readOptionalCoordinate(value, minimum, maximum) {
+  if (value === undefined || value === null || value === "") {
+    return { missing: true };
+  }
+  const coordinate = readCoordinate(value, minimum, maximum);
+  if (coordinate === null) {
+    return { invalid: true };
+  }
+  return { missing: false, value: coordinate };
+}
+
 // Keeps stored reports inside the choices the citizen form already offers.
 function normalizeReportBody(body) {
   if (!reportCategories.includes(body.category)) {
@@ -260,16 +271,24 @@ function normalizeReportBody(body) {
     return { error: "The problem pin needs a valid latitude and longitude." };
   }
 
-  const deviceLat = readCoordinate(body.device_lat, -90, 90);
-  const deviceLong = readCoordinate(body.device_long, -180, 180);
-  if (deviceLat === null || deviceLong === null) {
+  const deviceLat = readOptionalCoordinate(body.device_lat, -90, 90);
+  const deviceLong = readOptionalCoordinate(body.device_long, -180, 180);
+  if (deviceLat.invalid || deviceLong.invalid || deviceLat.missing !== deviceLong.missing) {
     return { error: "The phone GPS reading needs a valid latitude and longitude." };
   }
 
-  const accuracyNumber = typeof body.device_accuracy === "string" && body.device_accuracy.trim() !== ""
-    ? Number(body.device_accuracy)
-    : body.device_accuracy;
-  if (typeof accuracyNumber !== "number" || !Number.isFinite(accuracyNumber) || accuracyNumber < 0 || accuracyNumber > 100000) {
+  const accuracyMissing = body.device_accuracy === undefined || body.device_accuracy === null || body.device_accuracy === "";
+  let deviceAccuracy = null;
+  if (!accuracyMissing) {
+    const accuracyNumber = typeof body.device_accuracy === "string" ? Number(body.device_accuracy) : body.device_accuracy;
+    if (typeof accuracyNumber !== "number" || !Number.isFinite(accuracyNumber) || accuracyNumber < 0 || accuracyNumber > 100000) {
+      return { error: "The phone GPS accuracy is not valid." };
+    }
+    deviceAccuracy = Math.round(accuracyNumber);
+    if (deviceLat.missing) {
+      return { error: "The phone GPS reading needs a valid latitude and longitude." };
+    }
+  } else if (!deviceLat.missing) {
     return { error: "The phone GPS accuracy is not valid." };
   }
 
@@ -301,9 +320,9 @@ function normalizeReportBody(body) {
       description,
       lat,
       long,
-      device_lat: deviceLat,
-      device_long: deviceLong,
-      device_accuracy: Math.round(accuracyNumber),
+      device_lat: deviceLat.missing ? null : deviceLat.value,
+      device_long: deviceLong.missing ? null : deviceLong.value,
+      device_accuracy: deviceAccuracy,
     },
   };
 }
