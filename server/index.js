@@ -9,6 +9,7 @@ const PgSession = require('connect-pg-simple')(session);
 const db = require('./db'); // Connects to your PostgreSQL pool
 const authRouter = require('./auth');
 const requireAdmin = authRouter.requireAdmin;
+const { requireAllowedOrigin } = require('./originCheck');
 
 // 1. Import your priority calculation module
 const calculatePriorityScore = require('./utils/priorityCalculator');
@@ -31,6 +32,7 @@ app.use(cors({
   origin: clientOrigin,
   credentials: true,
 }));
+app.use(requireAllowedOrigin(clientOrigin));
 app.use(express.json());
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 app.use(session({
