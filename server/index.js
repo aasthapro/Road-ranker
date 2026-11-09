@@ -13,6 +13,7 @@ const requireAdmin = authRouter.requireAdmin;
 // 1. Import your priority calculation module
 const calculatePriorityScore = require('./utils/priorityCalculator');
 const recalculateOpenReportScores = require('./utils/recalculateOpenScores');
+const recalculateReportScore = recalculateOpenReportScores.recalculateReportScore;
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -554,20 +555,45 @@ app.put("/api/reports/:id/status", requireAdmin, async (req, res) => {
   }
 
   try {
-    const updatedReport = await db.query(
-      `UPDATE reports SET status = $1 WHERE id = $2 RETURNING ${publicReportColumns}`,
-      [status, id]
-    );
-
-    if (updatedReport.rows.length === 0) {
-      return res.status(404).json({ error: "Report not found" });
-    }
+    const report = await withReportTransaction(async (client) => {
+      const current = await client.query(
+        'SELECT status FROM reports WHERE id = $1 FOR UPDATE',
+        [id]
+      );
+      if (current.rows.length === 0) {
+        const error = new Error('Report not found');
+        error.status = 404;
+        throw error;
+      }
+      const previousStatus = current.rows[0].status;
+      const updated = await client.query(
+        `UPDATE reports SET status = $1 WHERE id = $2 RETURNING ${publicReportColumns}`,
+        [status, id]
+      );
+      if (previousStatus === 'Resolved' && status !== 'Resolved') {
+        const refreshedCount = await recalculateReportScore(client, id);
+        if (refreshedCount !== 1) {
+          const error = new Error('The priority score could not be refreshed.');
+          error.status = 500;
+          throw error;
+        }
+        const refreshed = await client.query(
+          `SELECT ${publicReportColumns} FROM reports WHERE id = $1`,
+          [id]
+        );
+        return refreshed.rows[0];
+      }
+      return updated.rows[0];
+    });
 
     res.json({
       message: "Status updated successfully!",
-      report: updatedReport.rows[0]
+      report
     });
   } catch (err) {
+    if (err.status) {
+      return res.status(err.status).json({ error: err.message });
+    }
     console.error(err.message);
     res.status(500).json({ error: "Server Error" });
   }

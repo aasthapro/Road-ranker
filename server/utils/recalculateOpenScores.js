@@ -14,14 +14,31 @@ const openReportScoreSql = `
   )::numeric, 3)
 `;
 
+function scoreClock() {
+  return [new Date().toISOString(), Intl.DateTimeFormat().resolvedOptions().timeZone];
+}
+
 async function recalculateOpenReportScores(db) {
   const result = await db.query(
     `UPDATE reports
      SET priority_score = ${openReportScoreSql}
      WHERE status != 'Resolved'`,
-    [new Date().toISOString(), Intl.DateTimeFormat().resolvedOptions().timeZone]
+    scoreClock()
+  );
+  return result.rowCount;
+}
+
+// Refreshes one open report. The caller must already have moved it out of Resolved.
+async function recalculateReportScore(db, reportId) {
+  const result = await db.query(
+    `UPDATE reports
+     SET priority_score = ${openReportScoreSql}
+     WHERE id = $3
+       AND status != 'Resolved'`,
+    [...scoreClock(), reportId]
   );
   return result.rowCount;
 }
 
 module.exports = recalculateOpenReportScores;
+module.exports.recalculateReportScore = recalculateReportScore;
