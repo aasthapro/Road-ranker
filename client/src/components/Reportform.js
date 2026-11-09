@@ -143,6 +143,10 @@ const ReportForm = ({ citizen, authReady }) => {
   const handleSubmit = async (e) => {
     e.preventDefault();
 
+    if (matchPrompt) {
+      return;
+    }
+
     if (!citizen) {
       alert('Please log in before submitting a report.');
       return;
@@ -190,10 +194,15 @@ const ReportForm = ({ citizen, authReady }) => {
         <div>
           <div style={{ height: '220px', width: '100%', borderRadius: '8px', overflow: 'hidden', border: '1px solid #ddd' }}>
             <MapComponent
+              key={matchPrompt ? 'deciding' : 'editing'}
               lat={problemLocation.lat}
               long={problemLocation.long}
               zoom={deviceLocation ? 16 : 12}
+              draggable={!matchPrompt}
               onLocationSelect={(newLat, newLong) => {
+                if (matchPrompt) {
+                  return;
+                }
                 setProblemLocation({ lat: newLat, long: newLong });
               }}
             />
@@ -208,7 +217,7 @@ const ReportForm = ({ citizen, authReady }) => {
 
       <label>
         <strong>Problem Category:</strong>
-        <select value={category} onChange={(e) => setCategory(e.target.value)} style={{ width: '100%', padding: '8px', marginTop: '5px' }}>
+        <select value={category} onChange={(e) => setCategory(e.target.value)} disabled={Boolean(matchPrompt)} style={{ width: '100%', padding: '8px', marginTop: '5px' }}>
           <option value="Pothole">Pothole</option>
           <option value="Waterlogging">Waterlogging</option>
           <option value="Damaged Road Sign">Damaged Road Sign</option>
@@ -220,15 +229,15 @@ const ReportForm = ({ citizen, authReady }) => {
       <label>
         <strong>Severity Level:</strong>
         <div style={{ display: 'flex', gap: '15px', marginTop: '5px' }}>
-          <label><input type="radio" name="severity" value="Low" checked={severity === 'Low'} onChange={() => setSeverity('Low')} /> Low</label>
-          <label><input type="radio" name="severity" value="Medium" checked={severity === 'Medium'} onChange={() => setSeverity('Medium')} /> Medium</label>
-          <label><input type="radio" name="severity" value="High" checked={severity === 'High'} onChange={() => setSeverity('High')} /> High</label>
+          <label><input type="radio" name="severity" value="Low" checked={severity === 'Low'} onChange={() => setSeverity('Low')} disabled={Boolean(matchPrompt)} /> Low</label>
+          <label><input type="radio" name="severity" value="Medium" checked={severity === 'Medium'} onChange={() => setSeverity('Medium')} disabled={Boolean(matchPrompt)} /> Medium</label>
+          <label><input type="radio" name="severity" value="High" checked={severity === 'High'} onChange={() => setSeverity('High')} disabled={Boolean(matchPrompt)} /> High</label>
         </div>
       </label>
 
       <label>
         <strong>Optional Description:</strong>
-        <textarea value={description} onChange={(e) => setDescription(e.target.value)} maxLength={1000} placeholder="E.g., Near the main gate..." style={{ width: '100%', padding: '8px', marginTop: '5px', height: '60px' }} />
+        <textarea value={description} onChange={(e) => setDescription(e.target.value)} maxLength={1000} disabled={Boolean(matchPrompt)} placeholder="E.g., Near the main gate..." style={{ width: '100%', padding: '8px', marginTop: '5px', height: '60px' }} />
       </label>
 
       <label>
@@ -260,6 +269,7 @@ const ReportForm = ({ citizen, authReady }) => {
             setPhoto(file);
             setPhotoError('');
           }}
+          disabled={Boolean(matchPrompt)}
           style={{ display: 'block', marginTop: '5px' }}
         />
       </label>
@@ -274,8 +284,8 @@ const ReportForm = ({ citizen, authReady }) => {
         <p>Please <Link to="/login">log in</Link> before submitting a report. New here? <Link to="/register">Create an account</Link>.</p>
       )}
       {authReady && citizen && (
-        <button type="submit" disabled={!problemLocation || submitting} style={{ padding: '10px', backgroundColor: problemLocation && !submitting ? '#007bff' : '#ccc', color: 'white', border: 'none', borderRadius: '4px', cursor: problemLocation && !submitting ? 'pointer' : 'not-allowed', fontSize: '16px', marginTop: '10px' }}>
-          {submitting ? 'Submitting...' : problemLocation ? 'Submit Report' : 'Waiting for GPS...'}
+        <button type="submit" disabled={!problemLocation || submitting || Boolean(matchPrompt)} style={{ padding: '10px', backgroundColor: problemLocation && !submitting && !matchPrompt ? '#007bff' : '#ccc', color: 'white', border: 'none', borderRadius: '4px', cursor: problemLocation && !submitting && !matchPrompt ? 'pointer' : 'not-allowed', fontSize: '16px', marginTop: '10px' }}>
+          {submitting ? 'Submitting...' : matchPrompt ? 'Choose below first' : problemLocation ? 'Submit Report' : 'Waiting for GPS...'}
         </button>
       )}
 

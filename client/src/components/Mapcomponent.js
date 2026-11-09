@@ -23,7 +23,7 @@ const MapUpdater = ({ center }) => {
   return null;
 };
 
-const MapComponent = ({ lat, long, zoom = 16, onLocationSelect }) => {
+const MapComponent = ({ lat, long, zoom = 16, onLocationSelect, draggable = true }) => {
   const position = [lat, long];
 
   // Handle marker drag end to update coordinates
@@ -54,7 +54,7 @@ const MapComponent = ({ lat, long, zoom = 16, onLocationSelect }) => {
       {/* Draggable Marker */}
       <Marker 
         position={position} 
-        draggable={true} 
+        draggable={draggable} 
         eventHandlers={eventHandlers}
       >
         <Popup>
