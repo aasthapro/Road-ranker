@@ -64,20 +64,21 @@ function AuthenticatedApp() {
   };
 
   return (
-    <div className="App">
-      <h1>Road Ranker Portal</h1>
+    <div className="app-shell">
       <Navbar citizen={citizen} onLogout={handleLogout} />
-      {location.pathname !== '/login' && location.state && location.state.notice && (
-        <p style={{ textAlign: 'center', color: '#6b4e00' }}>{location.state.notice}</p>
-      )}
+      <main className="app-main">
+        {location.pathname !== '/login' && location.state && location.state.notice && (
+          <p className="banner banner--notice" role="status">{location.state.notice}</p>
+        )}
 
-      <Routes>
-        <Route path="/" element={<ReportForm citizen={citizen} authReady={authReady} />} />
-        <Route path="/my-reports" element={<MyReports citizen={citizen} authReady={authReady} />} />
-        <Route path="/login" element={<AuthForm mode="login" onLoggedIn={setCitizen} />} />
-        <Route path="/register" element={<AuthForm mode="register" />} />
-        <Route path="/admin" element={<AdminDashboard citizen={citizen} authReady={authReady} />} />
-      </Routes>
+        <Routes>
+          <Route path="/" element={<ReportForm citizen={citizen} authReady={authReady} />} />
+          <Route path="/my-reports" element={<MyReports citizen={citizen} authReady={authReady} />} />
+          <Route path="/login" element={<AuthForm mode="login" onLoggedIn={setCitizen} />} />
+          <Route path="/register" element={<AuthForm mode="register" />} />
+          <Route path="/admin" element={<AdminDashboard citizen={citizen} authReady={authReady} />} />
+        </Routes>
+      </main>
     </div>
   );
 }
