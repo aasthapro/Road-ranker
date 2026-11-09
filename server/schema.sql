@@ -70,9 +70,8 @@ CREATE TABLE IF NOT EXISTS report_overrides (
 );
 
 -- Same values the report form and the API accept.
--- Severity and status match every saved row.
--- Category is added only when every saved row already uses a current category.
--- Report rows are not updated here.
+-- The old category name is renamed before the category check.
+-- Any other category is left unchanged, and the category check waits until it is reviewed.
 DO $$
 BEGIN
   IF NOT EXISTS (
@@ -94,6 +93,10 @@ BEGIN
       CHECK (status IN ('Pending', 'In Progress', 'Resolved'));
   END IF;
 END $$;
+
+UPDATE reports
+SET category = 'Damaged Road Sign'
+WHERE category = 'Damaged Road';
 
 DO $$
 BEGIN

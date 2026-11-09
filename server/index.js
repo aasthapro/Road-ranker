@@ -597,6 +597,12 @@ async function ensureReportValueChecks() {
     END $$
   `);
 
+  await db.query(`
+    UPDATE reports
+    SET category = 'Damaged Road Sign'
+    WHERE category = 'Damaged Road'
+  `);
+
   const outdated = await db.query(
     `SELECT id, category FROM reports
      WHERE category IS NULL
