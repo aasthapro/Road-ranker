@@ -15,18 +15,6 @@ function isEmail(value) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
-// Emails listed in server/.env. Compared after trimming and lowercasing.
-function designatedAdminEmails() {
-  return String(process.env.ADMIN_EMAILS || '')
-    .split(',')
-    .map((value) => cleanEmail(value))
-    .filter(Boolean);
-}
-
-function roleForEmail(email) {
-  return designatedAdminEmails().includes(email) ? 'admin' : 'citizen';
-}
-
 function publicUser(user) {
   return {
     id: user.id,
@@ -36,7 +24,7 @@ function publicUser(user) {
   };
 }
 
-// Register stores a new citizen. It does not log them in.
+// Register stores a new citizen. It does not log them in or grant admin access.
 router.post('/register', async (req, res) => {
   const fullName = typeof req.body.full_name === 'string' ? req.body.full_name.trim() : '';
   const email = cleanEmail(req.body.email);
@@ -58,7 +46,7 @@ router.post('/register', async (req, res) => {
       `INSERT INTO users (full_name, email, password_hash, role)
        VALUES ($1, $2, $3, $4)
        RETURNING id, full_name, email, role`,
-      [fullName, email, passwordHash, roleForEmail(email)]
+      [fullName, email, passwordHash, 'citizen']
     );
     return res.status(201).json({
       message: 'Account created. You can log in now.',
@@ -92,11 +80,6 @@ router.post('/login', async (req, res) => {
     const passwordMatches = user ? await bcrypt.compare(password, user.password_hash) : false;
     if (!user || !passwordMatches) {
       return res.status(401).json(invalid);
-    }
-
-    if (roleForEmail(email) === 'admin' && user.role !== 'admin') {
-      await db.query(`UPDATE users SET role = 'admin' WHERE id = $1`, [user.id]);
-      user.role = 'admin';
     }
 
     req.session.regenerate((regenErr) => {

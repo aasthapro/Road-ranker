@@ -30,8 +30,10 @@ CREATE TABLE IF NOT EXISTS reports (
 ALTER TABLE reports ADD COLUMN IF NOT EXISTS confirmed_by TEXT;
 
 -- One row per citizen. password_hash is the scrambled password, not the password itself.
--- role is citizen or admin. New accounts are citizens.
--- To grant admin access, put the email in ADMIN_EMAILS in server/.env and log in again.
+-- role is citizen or admin. Public registration always creates a citizen.
+-- From the server folder, grant or revoke admin access with:
+--   node --env-file=.env scripts/set-user-role.js person@example.com admin
+--   node --env-file=.env scripts/set-user-role.js person@example.com citizen
 CREATE TABLE IF NOT EXISTS users (
   id SERIAL PRIMARY KEY,
   full_name VARCHAR(100) NOT NULL,
@@ -42,7 +44,7 @@ CREATE TABLE IF NOT EXISTS users (
   CONSTRAINT users_role_check CHECK (role IN ('citizen', 'admin'))
 );
 
--- Existing accounts stay citizens until an email is listed in ADMIN_EMAILS.
+-- Existing accounts keep whatever role they already have.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'citizen';
 
 DO $$

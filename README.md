@@ -36,7 +36,14 @@ psql -U postgres -c "CREATE DATABASE road_ranker_db;"
 psql -U postgres -d road_ranker_db -f server/schema.sql
 ```
 
-Copy `server/.env.example` to `server/.env` and set the database password and `SESSION_SECRET`. Put administrator emails in `ADMIN_EMAILS`, separated by commas. Those accounts become admins the next time they register or log in. An email that is removed from the list does not lose admin access.
+Copy `server/.env.example` to `server/.env` and set the database password and `SESSION_SECRET`. Registration always creates a citizen. After that account exists, grant or revoke admin access from the server folder:
+
+```bash
+node --env-file=.env scripts/set-user-role.js person@example.com admin
+node --env-file=.env scripts/set-user-role.js person@example.com citizen
+```
+
+The command changes only that account's role. Login does not promote or demote anyone.
 
 ```bash
 cd server
