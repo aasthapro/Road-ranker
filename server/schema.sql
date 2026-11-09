@@ -69,6 +69,47 @@ CREATE TABLE IF NOT EXISTS report_overrides (
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Same values the report form and the API accept.
+-- Severity and status match every saved row.
+-- Category is added only when every saved row already uses a current category.
+-- Report rows are not updated here.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'reports_severity_check'
+  ) THEN
+    ALTER TABLE reports
+      ADD CONSTRAINT reports_severity_check
+      CHECK (severity IN ('Low', 'Medium', 'High'));
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'reports_status_check'
+  ) THEN
+    ALTER TABLE reports
+      ADD CONSTRAINT reports_status_check
+      CHECK (status IN ('Pending', 'In Progress', 'Resolved'));
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'reports_category_check'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM reports
+    WHERE category IS NULL
+       OR category NOT IN ('Pothole', 'Waterlogging', 'Damaged Road Sign', 'Street Light Out', 'Other')
+  ) THEN
+    ALTER TABLE reports
+      ADD CONSTRAINT reports_category_check
+      CHECK (category IN ('Pothole', 'Waterlogging', 'Damaged Road Sign', 'Street Light Out', 'Other'));
+  END IF;
+END $$;
+
 -- One row each time a logged-in citizen counts toward a report.
 -- The primary key blocks the same citizen from counting twice for the same report.
 CREATE TABLE IF NOT EXISTS report_confirmations (

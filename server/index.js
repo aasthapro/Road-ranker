@@ -571,6 +571,60 @@ async function ensureUserRoleColumn() {
   `);
 }
 
+async function ensureReportValueChecks() {
+  await db.query(`
+    DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'reports_severity_check'
+      ) THEN
+        ALTER TABLE reports
+          ADD CONSTRAINT reports_severity_check
+          CHECK (severity IN ('Low', 'Medium', 'High'));
+      END IF;
+    END $$
+  `);
+  await db.query(`
+    DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'reports_status_check'
+      ) THEN
+        ALTER TABLE reports
+          ADD CONSTRAINT reports_status_check
+          CHECK (status IN ('Pending', 'In Progress', 'Resolved'));
+      END IF;
+    END $$
+  `);
+
+  const outdated = await db.query(
+    `SELECT id, category FROM reports
+     WHERE category IS NULL
+        OR category NOT IN ('Pothole', 'Waterlogging', 'Damaged Road Sign', 'Street Light Out', 'Other')
+     ORDER BY id`
+  );
+  if (outdated.rows.length > 0) {
+    console.warn(
+      'Category check was not added. These reports still use a category the form no longer offers: '
+      + outdated.rows.map((row) => '#' + row.id + ' ' + row.category).join(', ')
+    );
+    return;
+  }
+
+  await db.query(`
+    DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'reports_category_check'
+      ) THEN
+        ALTER TABLE reports
+          ADD CONSTRAINT reports_category_check
+          CHECK (category IN ('Pothole', 'Waterlogging', 'Damaged Road Sign', 'Street Light Out', 'Other'));
+      END IF;
+    END $$
+  `);
+}
+
 async function ensureReportOverrides() {
   await db.query(`
     CREATE TABLE IF NOT EXISTS report_overrides (
@@ -585,6 +639,7 @@ async function ensureReportOverrides() {
 
 ensureUserRoleColumn()
   .then(() => ensureReportOverrides())
+  .then(() => ensureReportValueChecks())
   .then(() => recalculateOpenReportScores(db))
   .then((updated) => {
     console.log(`Refreshed priority scores for ${updated} open reports.`);
