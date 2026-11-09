@@ -3,6 +3,17 @@ import { Link } from 'react-router-dom';
 import axios from 'axios';
 import AdminMap from './AdminMap';
 
+// A new Medium report scores 0.285. A new High report scores 0.445.
+const newMediumScore = 0.285;
+const newHighScore = 0.445;
+
+function priorityColor(score) {
+  const value = Number(score) || 0;
+  if (value > newHighScore) return '#dc3545';
+  if (value > newMediumScore) return '#d39e00';
+  return '#28a745';
+}
+
 const AdminDashboard = ({ citizen, authReady }) => {
   const [reports, setReports] = useState([]);
   const [filter, setFilter] = useState('All'); // Filter state: All, Pending, In Progress, Resolved
@@ -83,6 +94,7 @@ const AdminDashboard = ({ citizen, authReady }) => {
       <AdminMap reports={filteredReports} />
       <p style={{ fontSize: '0.85em', color: '#555', marginTop: 0 }}>
         Pins follow the status filter. Open a pin for the description, coordinates, and status.
+        Red scores are above a new High report (0.445). Amber scores are above a new Medium report (0.285).
       </p>
 
       {/* Reports Table */}
@@ -116,9 +128,7 @@ const AdminDashboard = ({ citizen, authReady }) => {
                 </td>
                 <td style={{ padding: '10px', textAlign: 'center', fontWeight: 'bold' }}>{report.confirmation_count}</td>
                 <td style={{ padding: '10px', fontWeight: 'bold' }}>
-                  <span style={{ 
-                    color: (report.priority_score || 0) > 0.6 ? '#dc3545' : (report.priority_score || 0) > 0.3 ? '#d39e00' : '#28a745' 
-                  }}>
+                  <span style={{ color: priorityColor(report.priority_score) }}>
                     {report.priority_score !== undefined && report.priority_score !== null 
                       ? Number(report.priority_score).toFixed(3) 
                       : '0.000'}
