@@ -12,6 +12,7 @@ const requireAdmin = authRouter.requireAdmin;
 
 // 1. Import your priority calculation module
 const calculatePriorityScore = require('./utils/priorityCalculator');
+const recalculateOpenReportScores = require('./utils/recalculateOpenScores');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -541,30 +542,12 @@ app.put("/api/reports/:id/status", requireAdmin, async (req, res) => {
 
 const cron = require('node-cron');
 
-// Schedule a background task to run every night at midnight (00:00)
+// Midnight in the server's local time. Resolved reports keep the score they already have.
 cron.schedule('0 0 * * *', async () => {
-  console.log('Running nightly priority score recalculation for pending reports...');
+  console.log('Running nightly priority score recalculation for open reports...');
   try {
-    // 1. Fetch all pending or active reports
-    const result = await db.query("SELECT * FROM reports WHERE status != 'Resolved'");
-    const reports = result.rows;
-
-    // 2. Recalculate priority score for each report based on its original creation date
-    for (const report of reports) {
-      const updatedScore = calculatePriorityScore({
-        severity: report.severity,
-        created_at: report.submission_timestamp,
-        confirmation_count: report.confirmation_count
-      });
-
-      // 3. Bulk update the database with the refreshed score
-      await db.query(
-        "UPDATE reports SET priority_score = $1 WHERE id = $2",
-        [updatedScore, report.id]
-      );
-    }
-
-    console.log(`Successfully updated priority scores for ${reports.length} reports.`);
+    const updated = await recalculateOpenReportScores(db);
+    console.log(`Successfully updated priority scores for ${updated} reports.`);
   } catch (err) {
     console.error('Error during nightly cron job score update:', err.message);
   }
@@ -602,12 +585,14 @@ async function ensureReportOverrides() {
 
 ensureUserRoleColumn()
   .then(() => ensureReportOverrides())
-  .then(() => {
+  .then(() => recalculateOpenReportScores(db))
+  .then((updated) => {
+    console.log(`Refreshed priority scores for ${updated} open reports.`);
     app.listen(PORT, () => {
       console.log(`Server is running on port ${PORT}`);
     });
   })
   .catch((err) => {
-    console.error('Could not prepare the users table:', err.message);
+    console.error('Could not start the server:', err.message);
     process.exit(1);
   });
