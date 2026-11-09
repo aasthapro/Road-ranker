@@ -128,7 +128,6 @@ const ReportForm = ({ citizen, authReady }) => {
     } catch (error) {
       console.error('Error submitting report:', error);
       if (error.response && error.response.status === 401) {
-        alert('Please log in before submitting a report.');
         return;
       }
       const serverMessage = error.response && error.response.data && error.response.data.error;

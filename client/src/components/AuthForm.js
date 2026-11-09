@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 
 const formStyle = {
@@ -17,6 +17,7 @@ const formStyle = {
 
 const AuthForm = ({ mode, onLoggedIn }) => {
   const navigate = useNavigate();
+  const location = useLocation();
   const isRegister = mode === 'register';
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -53,6 +54,9 @@ const AuthForm = ({ mode, onLoggedIn }) => {
   return (
     <form onSubmit={handleSubmit} style={formStyle}>
       <h2>{isRegister ? 'Create a citizen account' : 'Citizen login'}</h2>
+      {!isRegister && location.state && location.state.notice && (
+        <p style={{ color: '#6b4e00' }}>{location.state.notice}</p>
+      )}
       {isRegister && (
         <label>
           <strong>Name</strong>

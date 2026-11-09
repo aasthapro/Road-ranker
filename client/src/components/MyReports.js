@@ -17,7 +17,10 @@ const MyReports = ({ citizen, authReady }) => {
         setReports(response.data);
         setLoadError('');
       })
-      .catch(() => {
+      .catch((error) => {
+        if (error.response && error.response.status === 401) {
+          return;
+        }
         setLoadError('Could not load your reports.');
       });
   }, [citizen]);

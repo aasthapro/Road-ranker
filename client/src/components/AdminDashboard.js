@@ -30,9 +30,24 @@ const AdminDashboard = ({ citizen, authReady }) => {
   };
 
   useEffect(() => {
-    if (isAdmin) {
-      fetchReports();
+    if (!isAdmin) {
+      return undefined;
     }
+    let cancelled = false;
+    axios.get('http://localhost:5000/api/auth/me')
+      .then(() => {
+        if (!cancelled) {
+          fetchReports();
+        }
+      })
+      .catch((err) => {
+        if (!(err.response && err.response.status === 401)) {
+          console.error('Error checking the admin session:', err);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [isAdmin]);
 
   // Function to handle status change
@@ -43,6 +58,12 @@ const AdminDashboard = ({ citizen, authReady }) => {
       fetchReports(); // Refresh the list
     } catch (err) {
       console.error('Error updating status:', err);
+      if (err.response && err.response.status === 401) {
+        return;
+      }
+      if (err.response && err.response.status === 403 && err.response.data && err.response.data.error === 'Admin access is required.') {
+        return;
+      }
       const serverMessage = err.response && err.response.data && err.response.data.error;
       alert(serverMessage || 'Failed to update status.');
     }
