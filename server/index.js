@@ -50,18 +50,25 @@ app.use(session({
 }));
 app.use('/api/auth', authRouter);
 
-// Columns a citizen or the admin queue may see. user_id stays in the database.
+// Columns a citizen or the admin queue may see.
+// user_id and the phone GPS reading stay in the database for matching.
 const publicReportColumns = `
   id, category, severity, description, photo_url, lat, long,
-  device_lat, device_long, device_accuracy, submission_timestamp,
-  status, confirmation_count, priority_score
+  submission_timestamp, status, confirmation_count, priority_score
 `;
 
 function reportForClient(report) {
   if (!report) {
     return report;
   }
-  const { user_id, confirmed_by, ...rest } = report;
+  const {
+    user_id,
+    confirmed_by,
+    device_lat,
+    device_long,
+    device_accuracy,
+    ...rest
+  } = report;
   return rest;
 }
 
