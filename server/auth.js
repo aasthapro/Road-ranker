@@ -1,6 +1,11 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const db = require('./db');
+const {
+  tooManyLoginAttempts,
+  recordFailedLogin,
+  clearFailedLoginsForEmail,
+} = require('./utils/loginAttempts');
 
 const router = express.Router();
 
@@ -62,12 +67,26 @@ router.post('/register', async (req, res) => {
 });
 
 // Login checks the password and starts a session for this browser.
+// The limit uses the direct client address. A proxy forwarding header is not trusted.
+function clientAddress(req) {
+  const remote = req.socket && req.socket.remoteAddress ? req.socket.remoteAddress : '';
+  return remote.replace(/^::ffff:/, '');
+}
+
 router.post('/login', async (req, res) => {
   const email = cleanEmail(req.body.email);
   const password = req.body.password;
   const invalid = { error: 'Email or password is not valid.' };
+  const limited = { error: 'Too many login attempts. Try again later.' };
+  const ip = clientAddress(req);
+  const emailKey = isEmail(email) ? email : '';
+
+  if (tooManyLoginAttempts(ip, emailKey)) {
+    return res.status(429).json(limited);
+  }
 
   if (!isEmail(email) || typeof password !== 'string') {
+    recordFailedLogin(ip, '');
     return res.status(401).json(invalid);
   }
 
@@ -79,8 +98,11 @@ router.post('/login', async (req, res) => {
     const user = result.rows[0];
     const passwordMatches = user ? await bcrypt.compare(password, user.password_hash) : false;
     if (!user || !passwordMatches) {
+      recordFailedLogin(ip, email);
       return res.status(401).json(invalid);
     }
+
+    clearFailedLoginsForEmail(email);
 
     req.session.regenerate((regenErr) => {
       if (regenErr) {
