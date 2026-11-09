@@ -128,17 +128,48 @@ function allowedRadiusMetres(firstAccuracy, secondAccuracy) {
   return Math.min(150, Math.max(50, poorerReading));
 }
 
-function isSameOpenProblem(report, fields) {
-  if (!report || report.status === 'Resolved') {
-    return false;
-  }
-  if (report.category !== fields.category) {
-    return false;
-  }
-  const distance = distanceMetres(
+function problemPinDistance(report, fields) {
+  return distanceMetres(
     Number(fields.lat), Number(fields.long), Number(report.lat), Number(report.long)
   );
-  return distance <= allowedRadiusMetres(fields.device_accuracy, report.device_accuracy);
+}
+
+// Phone GPS against the existing problem pin. Missing GPS means this check does not apply.
+function phoneToProblemDistance(report, fields) {
+  if (fields.device_lat === null || fields.device_lat === undefined
+    || fields.device_long === null || fields.device_long === undefined) {
+    return null;
+  }
+  return distanceMetres(
+    Number(fields.device_lat), Number(fields.device_long),
+    Number(report.lat), Number(report.long)
+  );
+}
+
+// Pin-to-pin match first. If the pin is outside the radius, the phone reading can still match.
+// Both checks use the poorer accuracy, clamped to 50–150 metres, so the new phone's accuracy counts.
+// The returned distance is from the check that matched. Null means neither check matched.
+function matchingDistanceMetres(report, fields) {
+  if (!report || report.status === 'Resolved') {
+    return null;
+  }
+  if (report.category !== fields.category || report.severity !== fields.severity) {
+    return null;
+  }
+  const radius = allowedRadiusMetres(fields.device_accuracy, report.device_accuracy);
+  const pinDistance = problemPinDistance(report, fields);
+  if (pinDistance <= radius) {
+    return pinDistance;
+  }
+  const phoneDistance = phoneToProblemDistance(report, fields);
+  if (phoneDistance !== null && phoneDistance <= radius) {
+    return phoneDistance;
+  }
+  return null;
+}
+
+function isSameOpenProblem(report, fields) {
+  return matchingDistanceMetres(report, fields) !== null;
 }
 
 async function findCandidateReports(fields) {
@@ -147,23 +178,25 @@ async function findCandidateReports(fields) {
             submission_timestamp, confirmation_count
      FROM reports
      WHERE category = $1
+       AND severity = $2
        AND status IS DISTINCT FROM 'Resolved'`,
-    [fields.category]
+    [fields.category, fields.severity]
   );
 
   return result.rows
-    .map((report) => ({
-      id: report.id,
-      category: report.category,
-      severity: report.severity,
-      description: report.description,
-      submission_timestamp: report.submission_timestamp,
-      confirmation_count: report.confirmation_count,
-      distance_metres: Math.round(distanceMetres(
-        Number(fields.lat), Number(fields.long), Number(report.lat), Number(report.long)
-      )),
-      matches: isSameOpenProblem(report, fields),
-    }))
+    .map((report) => {
+      const matchedDistance = matchingDistanceMetres(report, fields);
+      return {
+        id: report.id,
+        category: report.category,
+        severity: report.severity,
+        description: report.description,
+        submission_timestamp: report.submission_timestamp,
+        confirmation_count: report.confirmation_count,
+        distance_metres: matchedDistance === null ? null : Math.round(matchedDistance),
+        matches: matchedDistance !== null,
+      };
+    })
     .filter((report) => report.matches)
     .sort((a, b) => a.distance_metres - b.distance_metres)
     .slice(0, 5)
