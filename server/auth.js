@@ -6,6 +6,7 @@ const {
   recordFailedLogin,
   clearFailedLoginsForEmail,
 } = require('./utils/loginAttempts');
+const { dummyPasswordHash } = require('./utils/dummyPasswordHash');
 
 const router = express.Router();
 
@@ -96,7 +97,7 @@ router.post('/login', async (req, res) => {
       [email]
     );
     const user = result.rows[0];
-    const passwordMatches = user ? await bcrypt.compare(password, user.password_hash) : false;
+    const passwordMatches = await bcrypt.compare(password, user ? user.password_hash : dummyPasswordHash);
     if (!user || !passwordMatches) {
       recordFailedLogin(ip, email);
       return res.status(401).json(invalid);
