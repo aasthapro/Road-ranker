@@ -292,7 +292,7 @@ const ReportForm = ({ citizen, authReady }) => {
       {matchPrompt && (
         <div style={{ padding: '10px', border: '1px solid #007bff', borderRadius: '4px', textAlign: 'left' }}>
           <strong>Is this the same problem?</strong>
-          <p style={{ fontSize: '0.85em' }}>These open reports are close to your pin. Nothing is saved until you choose.</p>
+          <p style={{ fontSize: '0.85em' }}>These open reports are close to your phone or the pin you placed. Nothing is saved until you choose.</p>
           {matchPrompt.candidates.map((candidate) => (
             <div key={candidate.id} style={{ marginBottom: '10px' }}>
               <div style={{ fontSize: '0.85em' }}>
