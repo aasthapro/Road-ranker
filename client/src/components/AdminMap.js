@@ -41,7 +41,7 @@ const AdminMap = ({ reports }) => {
   const placed = placedReports(reports);
 
   return (
-    <div style={{ height: '360px', width: '100%', borderRadius: '8px', overflow: 'hidden', border: '1px solid #ddd', marginBottom: '8px' }}>
+    <div className="admin-map">
       <MapContainer center={fallbackCenter} zoom={12} style={{ height: '100%', width: '100%' }}>
         <FitReports reports={reports} />
         <TileLayer

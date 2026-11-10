@@ -2,16 +2,53 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import axios from 'axios';
 import AdminMap from './AdminMap';
+import './AdminDashboard.css';
 
 // A new Medium report scores 0.285. A new High report scores 0.445.
 const newMediumScore = 0.285;
 const newHighScore = 0.445;
 
-function priorityColor(score) {
+function priorityBand(score) {
   const value = Number(score) || 0;
-  if (value > newHighScore) return '#dc3545';
-  if (value > newMediumScore) return '#d39e00';
-  return '#28a745';
+  if (value > newHighScore) return 'high';
+  if (value > newMediumScore) return 'medium';
+  return 'low';
+}
+
+function priorityLabel(band) {
+  if (band === 'high') return 'Above High';
+  if (band === 'medium') return 'Above Medium';
+  return 'Lower';
+}
+
+function formatScore(score) {
+  return score !== undefined && score !== null ? Number(score).toFixed(3) : '0.000';
+}
+
+function severityClass(severity) {
+  if (severity === 'High') return 'badge badge--high';
+  if (severity === 'Low') return 'badge badge--low';
+  return 'badge badge--medium';
+}
+
+function statusClass(status) {
+  if (status === 'Resolved') return 'badge badge--resolved';
+  if (status === 'In Progress') return 'badge badge--progress';
+  return 'badge badge--pending';
+}
+
+function StatusSelect({ report, onChange }) {
+  return (
+    <select
+      className="admin-status-select"
+      value={report.status || 'Pending'}
+      onChange={(event) => onChange(report.id, event.target.value)}
+    >
+      <option value="Pending">Pending</option>
+      <option value="In Progress">In Progress</option>
+      <option value="Resolved">Resolved</option>
+    </select>
+  );
 }
 
 const AdminDashboard = ({ citizen, authReady }) => {
@@ -70,12 +107,12 @@ const AdminDashboard = ({ citizen, authReady }) => {
   };
 
   if (!authReady) {
-    return <p style={{ textAlign: 'center' }}>Checking your login...</p>;
+    return <p className="admin-note">Checking your login...</p>;
   }
 
   if (!isAdmin) {
     return (
-      <p style={{ textAlign: 'center' }}>
+      <p className="admin-note">
         This page is for administrators. <Link to="/">Back to the citizen portal</Link>
       </p>
     );
@@ -87,102 +124,102 @@ const AdminDashboard = ({ citizen, authReady }) => {
     return report.status === filter;
   });
 
-  return (
-    <div style={{ maxWidth: '1000px', margin: '20px auto', padding: '20px', fontFamily: 'Arial, sans-serif' }}>
-      <h2>Admin Priority Queue & Dashboard</h2>
+  const filters = ['All', 'Pending', 'In Progress', 'Resolved'];
+  const countFor = (tab) => (
+    tab === 'All' ? reports.length : reports.filter((report) => report.status === tab).length
+  );
 
-      {/* Filter Buttons */}
-      <div style={{ display: 'flex', gap: '10px', marginBottom: '20px' }}>
-        {['All', 'Pending', 'In Progress', 'Resolved'].map((tab) => (
+  return (
+    <section className="admin-dash">
+      <header>
+        <h2 className="admin-dash__title">Priority queue</h2>
+        <p className="admin-dash__lead">
+          Pins follow the status filter. Open a pin for the description, coordinates, and status.
+          Red scores are above a new High report (0.445). Amber scores are above a new Medium report (0.285).
+        </p>
+      </header>
+
+      <div className="admin-stats">
+        {filters.map((tab) => (
           <button
             key={tab}
+            type="button"
+            className={filter === tab ? 'admin-stat is-active' : 'admin-stat'}
             onClick={() => setFilter(tab)}
-            style={{
-              padding: '8px 16px',
-              backgroundColor: filter === tab ? '#007bff' : '#f0f0f0',
-              color: filter === tab ? 'white' : 'black',
-              border: 'none',
-              borderRadius: '4px',
-              cursor: 'pointer',
-              fontWeight: 'bold'
-            }}
           >
-            {tab}
+            <span className="admin-stat__count">{countFor(tab)}</span>
+            <span className="admin-stat__label">{tab}</span>
           </button>
         ))}
       </div>
 
       <AdminMap reports={filteredReports} />
-      <p style={{ fontSize: '0.85em', color: '#555', marginTop: 0 }}>
-        Pins follow the status filter. Open a pin for the description, coordinates, and status.
-        Red scores are above a new High report (0.445). Amber scores are above a new Medium report (0.285).
-      </p>
 
-      {/* Reports Table */}
-      <table style={{ width: '100%', borderCollapse: 'collapse', backgroundColor: 'white', boxShadow: '0 2px 4px rgba(0,0,0,0.1)' }}>
-        <thead>
-          <tr style={{ backgroundColor: '#007bff', color: 'white', textAlign: 'left' }}>
-            <th style={{ padding: '10px' }}>ID</th>
-            <th style={{ padding: '10px' }}>Category</th>
-            <th style={{ padding: '10px' }}>Severity</th>
-            <th style={{ padding: '10px' }}>Confirmations</th>
-            <th style={{ padding: '10px' }}>Priority Score</th>
-            <th style={{ padding: '10px' }}>Current Status</th>
-            <th style={{ padding: '10px' }}>Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {filteredReports.length > 0 ? (
-            filteredReports.map((report) => (
-              <tr key={report.id} style={{ borderBottom: '1px solid #ddd' }}>
-                <td style={{ padding: '10px' }}>#{report.id}</td>
-                <td style={{ padding: '10px', fontWeight: 'bold' }}>{report.category}</td>
-                <td style={{ padding: '10px' }}>
-                  <span style={{
-                    padding: '4px 8px',
-                    borderRadius: '4px',
-                    color: 'white',
-                    backgroundColor: report.severity === 'High' ? '#dc3545' : report.severity === 'Medium' ? '#ffc107' : '#28a745'
-                  }}>
-                    {report.severity}
-                  </span>
-                </td>
-                <td style={{ padding: '10px', textAlign: 'center', fontWeight: 'bold' }}>{report.confirmation_count}</td>
-                <td style={{ padding: '10px', fontWeight: 'bold' }}>
-                  <span style={{ color: priorityColor(report.priority_score) }}>
-                    {report.priority_score !== undefined && report.priority_score !== null 
-                      ? Number(report.priority_score).toFixed(3) 
-                      : '0.000'}
-                  </span>
-                </td>
-                <td style={{ padding: '10px' }}>
-                  <span style={{ fontWeight: 'bold', color: report.status === 'Resolved' ? 'green' : '#007bff' }}>
-                    {report.status || 'Pending'}
-                  </span>
-                </td>
-                <td style={{ padding: '10px' }}>
-                  <select
-                    value={report.status || 'Pending'}
-                    onChange={(e) => handleStatusChange(report.id, e.target.value)}
-                    style={{ padding: '5px', borderRadius: '4px' }}
-                  >
-                    <option value="Pending">Pending</option>
-                    <option value="In Progress">In Progress</option>
-                    <option value="Resolved">Resolved</option>
-                  </select>
-                </td>
-              </tr>
-            ))
-          ) : (
-            <tr>
-              <td colSpan="7" style={{ padding: '20px', textAlign: 'center', color: 'gray' }}>
-                No reports found for "{filter}".
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-    </div>
+      {filteredReports.length === 0 ? (
+        <p className="admin-empty">No reports found for "{filter}".</p>
+      ) : (
+        <>
+          <div className="admin-table-wrap">
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th scope="col">ID</th>
+                  <th scope="col">Category</th>
+                  <th scope="col">Severity</th>
+                  <th scope="col">Confirmations</th>
+                  <th scope="col">Priority Score</th>
+                  <th scope="col">Current Status</th>
+                  <th scope="col">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredReports.map((report) => {
+                  const band = priorityBand(report.priority_score);
+                  return (
+                    <tr key={report.id}>
+                      <td>#{report.id}</td>
+                      <td className="admin-table__category">{report.category}</td>
+                      <td><span className={severityClass(report.severity)}>{report.severity}</span></td>
+                      <td>{report.confirmation_count}</td>
+                      <td>
+                        <span className={`admin-priority admin-priority--${band}`}>
+                          {formatScore(report.priority_score)}
+                          <span className="admin-priority__label">{priorityLabel(band)}</span>
+                        </span>
+                      </td>
+                      <td><span className={statusClass(report.status)}>{report.status || 'Pending'}</span></td>
+                      <td><StatusSelect report={report} onChange={handleStatusChange} /></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <ul className="admin-cards">
+            {filteredReports.map((report) => {
+              const band = priorityBand(report.priority_score);
+              return (
+                <li className="admin-card" key={report.id}>
+                  <div className="admin-card__title">
+                    <span className="admin-card__id">#{report.id}</span> {report.category}
+                  </div>
+                  <div className="admin-card__row">
+                    <span className={severityClass(report.severity)}>{report.severity}</span>
+                    <span className={`admin-priority admin-priority--${band}`}>
+                      {formatScore(report.priority_score)}
+                      <span className="admin-priority__label">{priorityLabel(band)}</span>
+                    </span>
+                  </div>
+                  <div className="admin-card__count">Confirmations: {report.confirmation_count}</div>
+                  <span className={statusClass(report.status)}>{report.status || 'Pending'}</span>
+                  <StatusSelect report={report} onChange={handleStatusChange} />
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </section>
   );
 };
 
