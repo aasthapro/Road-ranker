@@ -1,19 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import axios from 'axios';
-
-const formStyle = {
-  display: 'flex',
-  flexDirection: 'column',
-  gap: '10px',
-  maxWidth: '400px',
-  margin: '20px auto',
-  padding: '20px',
-  border: '1px solid #ccc',
-  borderRadius: '8px',
-  backgroundColor: '#f9f9f9',
-  textAlign: 'left',
-};
+import './AuthForm.css';
 
 const AuthForm = ({ mode, onLoggedIn }) => {
   const navigate = useNavigate();
@@ -22,6 +10,7 @@ const AuthForm = ({ mode, onLoggedIn }) => {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
@@ -52,31 +41,51 @@ const AuthForm = ({ mode, onLoggedIn }) => {
   };
 
   return (
-    <form onSubmit={handleSubmit} style={formStyle}>
-      <h2>{isRegister ? 'Create a citizen account' : 'Citizen login'}</h2>
+    <form className="auth-card" onSubmit={handleSubmit}>
+      <h2 className="auth-card__title">{isRegister ? 'Create a citizen account' : 'Citizen login'}</h2>
+      <p className="auth-card__lead">
+        {isRegister
+          ? 'Use your name, email, and a password to file road reports.'
+          : 'Sign in to report a road problem and follow its status.'}
+      </p>
       {!isRegister && location.state && location.state.notice && (
-        <p style={{ color: '#6b4e00' }}>{location.state.notice}</p>
+        <p className="banner banner--notice" role="status">{location.state.notice}</p>
       )}
       {isRegister && (
-        <label>
-          <strong>Name</strong>
-          <input value={fullName} onChange={(event) => setFullName(event.target.value)} style={{ width: '100%', padding: '8px', marginTop: '5px' }} />
+        <label className="auth-field">
+          <span className="auth-field__label">Name</span>
+          <input className="auth-field__control" value={fullName} onChange={(event) => setFullName(event.target.value)} />
         </label>
       )}
-      <label>
-        <strong>Email</strong>
-        <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} style={{ width: '100%', padding: '8px', marginTop: '5px' }} />
+      <label className="auth-field">
+        <span className="auth-field__label">Email</span>
+        <input className="auth-field__control" type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
       </label>
-      <label>
-        <strong>Password</strong>
-        <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} style={{ width: '100%', padding: '8px', marginTop: '5px' }} />
+      <label className="auth-field">
+        <span className="auth-field__label">Password</span>
+        <span className="auth-password">
+          <input
+            className="auth-field__control auth-password__control"
+            type={passwordVisible ? 'text' : 'password'}
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+          <button
+            className="auth-password__toggle"
+            type="button"
+            aria-pressed={passwordVisible}
+            onClick={() => setPasswordVisible((visible) => !visible)}
+          >
+            {passwordVisible ? 'Hide' : 'Show'}
+          </button>
+        </span>
       </label>
-      <button type="submit" style={{ padding: '10px', backgroundColor: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
+      <button className="auth-submit" type="submit">
         {isRegister ? 'Register' : 'Log in'}
       </button>
-      {message && <p style={{ color: '#0b6b2f' }}>{message} <Link to="/login">Log in</Link></p>}
-      {error && <p style={{ color: '#990000' }}>{error}</p>}
-      <p>
+      {message && <p className="banner banner--success">{message} <Link to="/login">Log in</Link></p>}
+      {error && <p className="banner banner--error">{error}</p>}
+      <p className="auth-switch">
         {isRegister ? <Link to="/login">Already have an account? Log in</Link> : <Link to="/register">Need an account? Register</Link>}
       </p>
     </form>
