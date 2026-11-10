@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import axios from 'axios';
 import MapComponent from './Mapcomponent';
+import './Reportform.css';
 
 // Used when the browser cannot provide a phone location. Vidhana Soudha, Bengaluru.
 const fallbackCenter = { lat: 12.9716, long: 77.5946 };
@@ -169,164 +170,196 @@ const ReportForm = ({ citizen, authReady }) => {
   };
 
   // --- Step 3: Render the Form ---
+  const locationClass = deviceLocation
+    ? 'location-status location-status--ready'
+    : locationError
+      ? 'location-status location-status--fallback'
+      : 'location-status';
+
   return (
-    <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxWidth: '400px', margin: '20px auto', padding: '20px', border: '1px solid #ccc', borderRadius: '8px', backgroundColor: '#f9f9f9' }}>
-      <h2>Submit a Road Problem (Smart v1)</h2>
+    <form className="report-layout" onSubmit={handleSubmit}>
+      <section className="report-card report-card--map">
+        <h2 className="report-card__title">Where is the problem?</h2>
+        <p className="report-card__lead">The pin marks the road problem. Your phone location stays separate when it is available.</p>
 
-      {/* Geolocation Status Display */}
-      <div style={{ padding: '10px', backgroundColor: deviceLocation ? '#e6f7ff' : locationError ? '#fff6dd' : '#e6f7ff', borderRadius: '4px', fontSize: '0.9em', color: deviceLocation ? '#0056b3' : locationError ? '#6b4e00' : '#0056b3', border: locationError && !deviceLocation ? '1px solid #e0c36a' : 'none' }}>
-        <strong>Location Status:</strong> {locationStatus}
-        {deviceLocation && (
-          <div style={{ fontSize: '0.8em', marginTop: '5px' }}>
-            Phone GPS: {deviceLocation.lat.toFixed(5)}, {deviceLocation.long.toFixed(5)}
-          </div>
-        )}
-        {problemLocation && (
-          <div style={{ fontSize: '0.8em', marginTop: '5px' }}>
-            Problem pin: {problemLocation.lat.toFixed(5)}, {problemLocation.long.toFixed(5)}
-          </div>
-        )}
-      </div>
-
-      {/* --- DISPLAY MAP WITH DRAGGABLE PIN --- */}
-      {problemLocation && (
-        <div>
-          <div style={{ height: '220px', width: '100%', borderRadius: '8px', overflow: 'hidden', border: '1px solid #ddd' }}>
-            <MapComponent
-              key={matchPrompt ? 'deciding' : 'editing'}
-              lat={problemLocation.lat}
-              long={problemLocation.long}
-              zoom={deviceLocation ? 16 : 12}
-              draggable={!matchPrompt}
-              onLocationSelect={(newLat, newLong) => {
-                if (matchPrompt) {
-                  return;
-                }
-                setProblemLocation({ lat: newLat, long: newLong });
-              }}
-            />
-          </div>
-          <p style={{ fontSize: '0.75em', color: '#666', textAlign: 'center', margin: '5px 0' }}>
-            {deviceLocation
-              ? 'Drag the pin if the problem is not exactly where your phone is. The phone GPS stays the same.'
-              : 'Drag the pin to the problem. This report will not include a phone GPS reading.'}
-          </p>
-        </div>
-      )}
-
-      <label>
-        <strong>Problem Category:</strong>
-        <select value={category} onChange={(e) => setCategory(e.target.value)} disabled={Boolean(matchPrompt)} style={{ width: '100%', padding: '8px', marginTop: '5px' }}>
-          <option value="Pothole">Pothole</option>
-          <option value="Waterlogging">Waterlogging</option>
-          <option value="Damaged Road Sign">Damaged Road Sign</option>
-          <option value="Street Light Out">Street Light Out</option>
-          <option value="Other">Other</option>
-        </select>
-      </label>
-
-      <label>
-        <strong>Severity Level:</strong>
-        <div style={{ display: 'flex', gap: '15px', marginTop: '5px' }}>
-          <label><input type="radio" name="severity" value="Low" checked={severity === 'Low'} onChange={() => setSeverity('Low')} disabled={Boolean(matchPrompt)} /> Low</label>
-          <label><input type="radio" name="severity" value="Medium" checked={severity === 'Medium'} onChange={() => setSeverity('Medium')} disabled={Boolean(matchPrompt)} /> Medium</label>
-          <label><input type="radio" name="severity" value="High" checked={severity === 'High'} onChange={() => setSeverity('High')} disabled={Boolean(matchPrompt)} /> High</label>
-        </div>
-      </label>
-
-      <label>
-        <strong>Optional Description:</strong>
-        <textarea value={description} onChange={(e) => setDescription(e.target.value)} maxLength={1000} disabled={Boolean(matchPrompt)} placeholder="E.g., Near the main gate..." style={{ width: '100%', padding: '8px', marginTop: '5px', height: '60px' }} />
-      </label>
-
-      <label>
-        <strong>Optional photo:</strong>
-        <input
-          ref={photoInputRef}
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          onChange={(event) => {
-            const file = event.target.files && event.target.files[0];
-            if (!file) {
-              setPhoto(null);
-              setPhotoError('');
-              return;
-            }
-            const allowed = ['image/jpeg', 'image/png', 'image/webp'];
-            if (!allowed.includes(file.type)) {
-              setPhoto(null);
-              setPhotoError('Use a JPEG, PNG, or WebP photo.');
-              event.target.value = '';
-              return;
-            }
-            if (file.size > 2 * 1024 * 1024) {
-              setPhoto(null);
-              setPhotoError('Use a photo of 2 MB or smaller.');
-              event.target.value = '';
-              return;
-            }
-            setPhoto(file);
-            setPhotoError('');
-          }}
-          disabled={Boolean(matchPrompt)}
-          style={{ display: 'block', marginTop: '5px' }}
-        />
-      </label>
-      <p style={{ fontSize: '0.75em', color: '#666', margin: 0 }}>One image, up to 2 MB. It is saved when a new report is created.</p>
-      {photoError && <p style={{ fontSize: '0.8em', color: '#990000', margin: 0 }}>{photoError}</p>}
-      {photoPreview && (
-        <img src={photoPreview} alt="Selected report" style={{ maxWidth: '100%', maxHeight: 140, objectFit: 'cover', borderRadius: 4 }} />
-      )}
-
-      {!authReady && <p>Checking your login...</p>}
-      {authReady && !citizen && (
-        <p>Please <Link to="/login">log in</Link> before submitting a report. New here? <Link to="/register">Create an account</Link>.</p>
-      )}
-      {authReady && citizen && (
-        <button type="submit" disabled={!problemLocation || submitting || Boolean(matchPrompt)} style={{ padding: '10px', backgroundColor: problemLocation && !submitting && !matchPrompt ? '#007bff' : '#ccc', color: 'white', border: 'none', borderRadius: '4px', cursor: problemLocation && !submitting && !matchPrompt ? 'pointer' : 'not-allowed', fontSize: '16px', marginTop: '10px' }}>
-          {submitting ? 'Submitting...' : matchPrompt ? 'Choose below first' : problemLocation ? 'Submit Report' : 'Waiting for GPS...'}
-        </button>
-      )}
-
-      {matchPrompt && (
-        <div style={{ padding: '10px', border: '1px solid #007bff', borderRadius: '4px', textAlign: 'left' }}>
-          <strong>Is this the same problem?</strong>
-          <p style={{ fontSize: '0.85em' }}>These open reports are close to your phone or the pin you placed. Nothing is saved until you choose.</p>
-          {matchPrompt.candidates.map((candidate) => (
-            <div key={candidate.id} style={{ marginBottom: '10px' }}>
-              <div style={{ fontSize: '0.85em' }}>
-                #{candidate.id} {candidate.category}, {candidate.severity}, {candidate.distance_metres} m away
-                {candidate.description ? ` — ${candidate.description}` : ''}
-              </div>
-              {candidate.severity !== matchPrompt.payload.severity && (
-                <div style={{ fontSize: '0.8em', color: '#6b4e00' }}>
-                  You chose {matchPrompt.payload.severity}. This report is {candidate.severity}.
+        <div className={locationClass}>
+          <span className="location-status__label">Location status</span>
+          <p className="location-status__message">{locationStatus}</p>
+          {(deviceLocation || problemLocation) && (
+            <dl className="location-points">
+              {deviceLocation && (
+                <div>
+                  <dt>Phone GPS</dt>
+                  <dd>{deviceLocation.lat.toFixed(5)}, {deviceLocation.long.toFixed(5)}</dd>
                 </div>
               )}
+              {problemLocation && (
+                <div>
+                  <dt>Problem pin</dt>
+                  <dd>{problemLocation.lat.toFixed(5)}, {problemLocation.long.toFixed(5)}</dd>
+                </div>
+              )}
+            </dl>
+          )}
+        </div>
+
+        {problemLocation && (
+          <div>
+            <div className="report-map">
+              <MapComponent
+                key={matchPrompt ? 'deciding' : 'editing'}
+                lat={problemLocation.lat}
+                long={problemLocation.long}
+                zoom={deviceLocation ? 16 : 12}
+                draggable={!matchPrompt}
+                onLocationSelect={(newLat, newLong) => {
+                  if (matchPrompt) {
+                    return;
+                  }
+                  setProblemLocation({ lat: newLat, long: newLong });
+                }}
+              />
+            </div>
+            <p className="report-hint">
+              {deviceLocation
+                ? 'Drag the pin if the problem is not exactly where your phone is. The phone GPS stays the same.'
+                : 'Drag the pin to the problem. This report will not include a phone GPS reading.'}
+            </p>
+          </div>
+        )}
+
+        {!problemLocation && !locationError && (
+          <p className="report-hint">Please allow location access, or wait for the map so you can place the pin yourself.</p>
+        )}
+      </section>
+
+      <section className="report-card report-card--form">
+        <h2 className="report-card__title">Submit a road problem</h2>
+        <div className="report-fields">
+          <label className="field">
+            <span className="field__label">Problem category</span>
+            <select className="field__control" value={category} onChange={(e) => setCategory(e.target.value)} disabled={Boolean(matchPrompt)}>
+              <option value="Pothole">Pothole</option>
+              <option value="Waterlogging">Waterlogging</option>
+              <option value="Damaged Road Sign">Damaged Road Sign</option>
+              <option value="Street Light Out">Street Light Out</option>
+              <option value="Other">Other</option>
+            </select>
+          </label>
+
+          <fieldset className="field" disabled={Boolean(matchPrompt)}>
+            <legend className="field__label">Severity level</legend>
+            <div className="severity-choices">
+              <label className="severity-card severity-card--low">
+                <input type="radio" name="severity" value="Low" checked={severity === 'Low'} onChange={() => setSeverity('Low')} />
+                <span className="severity-card__name">Low</span>
+                <span className="severity-card__detail">Minor wear</span>
+              </label>
+              <label className="severity-card severity-card--medium">
+                <input type="radio" name="severity" value="Medium" checked={severity === 'Medium'} onChange={() => setSeverity('Medium')} />
+                <span className="severity-card__name">Medium</span>
+                <span className="severity-card__detail">Needs repair</span>
+              </label>
+              <label className="severity-card severity-card--high">
+                <input type="radio" name="severity" value="High" checked={severity === 'High'} onChange={() => setSeverity('High')} />
+                <span className="severity-card__name">High</span>
+                <span className="severity-card__detail">Hazardous</span>
+              </label>
+            </div>
+          </fieldset>
+
+          <label className="field">
+            <span className="field__label">Optional description</span>
+            <textarea className="field__control field__control--area" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={1000} disabled={Boolean(matchPrompt)} placeholder="E.g., Near the main gate..." />
+          </label>
+
+          <label className="field">
+            <span className="field__label">Optional photo</span>
+            <span className="photo-field">
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(event) => {
+                  const file = event.target.files && event.target.files[0];
+                  if (!file) {
+                    setPhoto(null);
+                    setPhotoError('');
+                    return;
+                  }
+                  const allowed = ['image/jpeg', 'image/png', 'image/webp'];
+                  if (!allowed.includes(file.type)) {
+                    setPhoto(null);
+                    setPhotoError('Use a JPEG, PNG, or WebP photo.');
+                    event.target.value = '';
+                    return;
+                  }
+                  if (file.size > 2 * 1024 * 1024) {
+                    setPhoto(null);
+                    setPhotoError('Use a photo of 2 MB or smaller.');
+                    event.target.value = '';
+                    return;
+                  }
+                  setPhoto(file);
+                  setPhotoError('');
+                }}
+                disabled={Boolean(matchPrompt)}
+              />
+            </span>
+          </label>
+          <p className="field__note">One image, up to 2 MB. It is saved when a new report is created.</p>
+          {photoError && <p className="banner banner--error">{photoError}</p>}
+          {photoPreview && (
+            <img className="photo-preview" src={photoPreview} alt="Selected report" />
+          )}
+
+          {!authReady && <p className="report-auth">Checking your login...</p>}
+          {authReady && !citizen && (
+            <p className="report-auth">Please <Link to="/login">log in</Link> before submitting a report. New here? <Link to="/register">Create an account</Link>.</p>
+          )}
+          {authReady && citizen && (
+            <button className="report-submit" type="submit" disabled={!problemLocation || submitting || Boolean(matchPrompt)}>
+              {submitting ? 'Submitting...' : matchPrompt ? 'Choose below first' : problemLocation ? 'Submit Report' : 'Waiting for GPS...'}
+            </button>
+          )}
+
+          {matchPrompt && (
+            <div className="match-card">
+              <h3 className="match-card__title">Is this the same problem?</h3>
+              <p className="match-card__lead">These open reports are close to your phone or the pin you placed. Nothing is saved until you choose.</p>
+              {matchPrompt.candidates.map((candidate) => (
+                <div className="match-candidate" key={candidate.id}>
+                  <p>
+                    #{candidate.id} {candidate.category}, {candidate.severity}, {candidate.distance_metres} m away
+                    {candidate.description ? ` — ${candidate.description}` : ''}
+                  </p>
+                  {candidate.severity !== matchPrompt.payload.severity && (
+                    <p className="match-warning">
+                      You chose {matchPrompt.payload.severity}. This report is {candidate.severity}.
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    className="match-choice"
+                    disabled={submitting}
+                    onClick={() => sendReport({ ...matchPrompt.payload, decision: 'same', report_id: candidate.id })}
+                  >
+                    This is the same problem
+                  </button>
+                </div>
+              ))}
               <button
                 type="button"
+                className="match-choice--new"
                 disabled={submitting}
-                onClick={() => sendReport({ ...matchPrompt.payload, decision: 'same', report_id: candidate.id })}
-                style={{ marginTop: '4px', padding: '6px 10px', cursor: submitting ? 'not-allowed' : 'pointer' }}
+                onClick={() => sendReport({ ...matchPrompt.payload, decision: 'new' })}
               >
-                This is the same problem
+                This is a different problem
               </button>
             </div>
-          ))}
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={() => sendReport({ ...matchPrompt.payload, decision: 'new' })}
-            style={{ padding: '6px 10px', cursor: submitting ? 'not-allowed' : 'pointer' }}
-          >
-            This is a different problem
-          </button>
+          )}
         </div>
-      )}
-
-      {!problemLocation && !locationError && (
-        <p style={{fontSize: '0.8em', color: 'gray'}}>Please allow location access, or wait for the map so you can place the pin yourself.</p>
-      )}
+      </section>
     </form>
   );
 };

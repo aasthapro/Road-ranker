@@ -38,9 +38,10 @@ const MapComponent = ({ lat, long, zoom = 16, onLocationSelect, draggable = true
   };
 
   return (
-    <MapContainer 
-      center={position} 
-      zoom={zoom} 
+    <MapContainer
+      center={position}
+      zoom={zoom}
+      className="problem-map"
       style={{ height: '100%', width: '100%' }}
     >
       <MapUpdater center={position} />
