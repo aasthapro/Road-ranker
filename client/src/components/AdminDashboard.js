@@ -26,6 +26,14 @@ function formatScore(score) {
   return score !== undefined && score !== null ? Number(score).toFixed(3) : '0.000';
 }
 
+function historyLabel(entry) {
+  if (!entry.old_status) {
+    return 'Report submitted – Pending';
+  }
+  const name = entry.changed_by_name || 'Name unavailable';
+  return entry.old_status + ' → ' + entry.new_status + ' · ' + name;
+}
+
 function severityClass(severity) {
   if (severity === 'High') return 'badge badge--high';
   if (severity === 'Low') return 'badge badge--low';
@@ -54,7 +62,11 @@ function StatusSelect({ report, onChange }) {
 
 const AdminDashboard = ({ citizen, authReady }) => {
   const [reports, setReports] = useState([]);
-  const [filter, setFilter] = useState('All'); // Filter state: All, Pending, In Progress, Resolved
+  const [filter, setFilter] = useState('All');
+  const [historyReportId, setHistoryReportId] = useState(null);
+  const [history, setHistory] = useState([]);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [historyError, setHistoryError] = useState('');
   const isAdmin = Boolean(citizen && citizen.role === 'admin');
 
   const fetchReports = async () => {
@@ -107,6 +119,30 @@ const AdminDashboard = ({ citizen, authReady }) => {
     }
   };
 
+  async function toggleHistory(reportId) {
+    if (historyReportId === reportId) {
+      setHistoryReportId(null);
+      setHistory([]);
+      setHistoryLoaded(false);
+      setHistoryError('');
+      return;
+    }
+    setHistoryReportId(reportId);
+    setHistory([]);
+    setHistoryLoaded(false);
+    setHistoryError('');
+    try {
+      const response = await axios.get('http://localhost:5000/api/reports/' + reportId + '/status-history');
+      setHistory(response.data);
+      setHistoryLoaded(true);
+    } catch (err) {
+      if (err.response && err.response.status === 401) {
+        return;
+      }
+      setHistoryError('Could not load status history.');
+    }
+  }
+
   if (!authReady) {
     return <p className="admin-note">Checking your login...</p>;
   }
@@ -158,6 +194,25 @@ const AdminDashboard = ({ citizen, authReady }) => {
 
       <AdminMap reports={filteredReports} />
 
+      {historyReportId && (
+        <section className="status-history" aria-label={`Status history for report ${historyReportId}`}>
+          <h3 className="status-history__title">Status history for report #{historyReportId}</h3>
+          {historyError && <p className="banner banner--error">{historyError}</p>}
+          {!historyError && !historyLoaded && <p className="status-history__empty">Loading status history...</p>}
+          {historyLoaded && history.length === 0 && <p className="status-history__empty">No status history yet.</p>}
+          {history.length > 0 && (
+            <ol className="status-history__list">
+              {history.map((entry, index) => (
+                <li className="status-history__item" key={historyReportId + '-' + index}>
+                  <span>{historyLabel(entry)}</span>
+                  <time dateTime={entry.changed_at}>{new Date(entry.changed_at).toLocaleString()}</time>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+      )}
+
       {filteredReports.length === 0 ? (
         <p className="admin-empty">No reports found for "{filter}".</p>
       ) : (
@@ -191,7 +246,16 @@ const AdminDashboard = ({ citizen, authReady }) => {
                         </span>
                       </td>
                       <td><span className={statusClass(report.status)}>{report.status || 'Pending'}</span></td>
-                      <td><StatusSelect report={report} onChange={handleStatusChange} /></td>
+                      <td>
+                        <StatusSelect report={report} onChange={handleStatusChange} />
+                        <button
+                          type="button"
+                          className="history-button"
+                          onClick={() => toggleHistory(report.id)}
+                        >
+                          {historyReportId === report.id ? 'Hide Status History' : 'View Status History'}
+                        </button>
+                      </td>
                     </tr>
                   );
                 })}
@@ -216,6 +280,13 @@ const AdminDashboard = ({ citizen, authReady }) => {
                   <div className="admin-card__count">Confirmations: {report.confirmation_count}</div>
                   <span className={statusClass(report.status)}>{report.status || 'Pending'}</span>
                   <StatusSelect report={report} onChange={handleStatusChange} />
+                  <button
+                    type="button"
+                    className="history-button"
+                    onClick={() => toggleHistory(report.id)}
+                  >
+                    {historyReportId === report.id ? 'Hide Status History' : 'View Status History'}
+                  </button>
                 </li>
               );
             })}

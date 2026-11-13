@@ -182,6 +182,53 @@ BEGIN
   END IF;
 END $$;
 
+-- One row for every report status transition. Rows are inserted and never updated.
+-- old_status is empty for the citizen's original submission.
+CREATE TABLE IF NOT EXISTS report_status_history (
+  id SERIAL PRIMARY KEY,
+  report_id INTEGER NOT NULL REFERENCES reports(id) ON DELETE RESTRICT,
+  old_status VARCHAR(20),
+  new_status VARCHAR(20) NOT NULL,
+  changed_by INTEGER REFERENCES users(id) ON DELETE RESTRICT,
+  changed_by_name VARCHAR(100),
+  changed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT report_status_history_old_status_check
+    CHECK (old_status IS NULL OR old_status IN ('Pending', 'In Progress', 'Resolved')),
+  CONSTRAINT report_status_history_new_status_check
+    CHECK (new_status IN ('Pending', 'In Progress', 'Resolved'))
+);
+
+CREATE INDEX IF NOT EXISTS report_status_history_report_id_idx
+  ON report_status_history (report_id, changed_at, id);
+
+-- Reports saved before history existed get the submission row.
+-- A report that is no longer Pending also gets one jump to its current status.
+-- The steps between those two moments were not stored.
+INSERT INTO report_status_history (
+  report_id, old_status, new_status, changed_by, changed_by_name, changed_at
+)
+SELECT r.id, NULL, 'Pending', r.user_id, u.full_name,
+       COALESCE(r.submission_timestamp, CURRENT_TIMESTAMP)
+FROM reports r
+LEFT JOIN users u ON u.id = r.user_id
+WHERE NOT EXISTS (
+  SELECT 1 FROM report_status_history h WHERE h.report_id = r.id
+);
+
+INSERT INTO report_status_history (
+  report_id, old_status, new_status, changed_by, changed_by_name, changed_at
+)
+SELECT r.id, 'Pending', r.status, NULL, NULL,
+       COALESCE(r.submission_timestamp, CURRENT_TIMESTAMP)
+FROM reports r
+WHERE r.status <> 'Pending'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM report_status_history h
+    WHERE h.report_id = r.id
+      AND h.old_status IS NOT NULL
+  );
+
 -- One row each time a logged-in citizen counts toward a report.
 -- The primary key blocks the same citizen from counting twice for the same report.
 CREATE TABLE IF NOT EXISTS report_confirmations (

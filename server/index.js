@@ -17,6 +17,12 @@ const wallClockTimestamp = calculatePriorityScore.wallClockTimestamp;
 const recalculateOpenReportScores = require('./utils/recalculateOpenScores');
 const recalculateReportScore = recalculateOpenReportScores.recalculateReportScore;
 const { lookupReport, retryDueLocationLookups } = require('./utils/locationLookup');
+const {
+  ensureStatusHistory,
+  recordInitialStatus,
+  updateReportStatus,
+  readStatusHistory,
+} = require('./utils/statusHistory');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -290,6 +296,11 @@ async function createCitizenReport(client, fields) {
       `INSERT INTO report_confirmations (report_id, user_id) VALUES ($1, $2)`,
       [inserted.rows[0].id, fields.userId]
     );
+    await recordInitialStatus(client, {
+      reportId: inserted.rows[0].id,
+      userId: fields.userId,
+      changedAt: wallClockTimestamp(filedAt),
+    });
     return inserted.rows[0];
   } catch (err) {
     if (savedPhoto) {
@@ -562,6 +573,40 @@ app.post("/api/reports", uploadReportPhoto, async (req, res) => {
 
 const reportStatuses = ['Pending', 'In Progress', 'Resolved'];
 
+// Citizens see their own timeline. Administrators see every report and the stored name.
+app.get('/api/reports/:id/status-history', async (req, res) => {
+  if (!req.session.userId) {
+    return res.status(401).json({ error: 'You are not logged in.' });
+  }
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) {
+    return res.status(404).json({ error: 'Report not found' });
+  }
+
+  try {
+    const user = await db.query(
+      'SELECT role FROM users WHERE id = $1',
+      [req.session.userId]
+    );
+    if (user.rows.length === 0) {
+      return res.status(401).json({ error: 'You are not logged in.' });
+    }
+    const result = await readStatusHistory(db, {
+      reportId: id,
+      viewerUserId: req.session.userId,
+      isAdmin: user.rows[0].role === 'admin',
+    });
+    if (result.error) {
+      return res.status(result.error.status).json({ error: result.error.message });
+    }
+    return res.json(result.history);
+  } catch (err) {
+    console.error(err.message);
+    return res.status(500).json({ error: 'Server Error' });
+  }
+});
+
+
 // --- PUT endpoint to update a report's status. Administrators only. ---
 app.put("/api/reports/:id/status", requireAdmin, async (req, res) => {
   const id = Number(req.params.id);
@@ -576,34 +621,24 @@ app.put("/api/reports/:id/status", requireAdmin, async (req, res) => {
 
   try {
     const report = await withReportTransaction(async (client) => {
-      const current = await client.query(
-        'SELECT status FROM reports WHERE id = $1 FOR UPDATE',
-        [id]
-      );
-      if (current.rows.length === 0) {
-        const error = new Error('Report not found');
-        error.status = 404;
-        throw error;
-      }
-      const previousStatus = current.rows[0].status;
-      const updated = await client.query(
-        `UPDATE reports SET status = $1 WHERE id = $2 RETURNING ${publicReportColumns}`,
-        [status, id]
-      );
-      if (previousStatus === 'Resolved' && status !== 'Resolved') {
+      const outcome = await updateReportStatus(client, {
+        reportId: id,
+        nextStatus: status,
+        actorId: req.session.userId,
+      });
+      if (outcome.changed && outcome.previousStatus === 'Resolved' && status !== 'Resolved') {
         const refreshedCount = await recalculateReportScore(client, id);
         if (refreshedCount !== 1) {
           const error = new Error('The priority score could not be refreshed.');
           error.status = 500;
           throw error;
         }
-        const refreshed = await client.query(
-          `SELECT ${publicReportColumns} FROM reports WHERE id = $1`,
-          [id]
-        );
-        return refreshed.rows[0];
       }
-      return updated.rows[0];
+      const refreshed = await client.query(
+        `SELECT ${publicReportColumns} FROM reports WHERE id = $1`,
+        [id]
+      );
+      return refreshed.rows[0];
     });
 
     res.json({
@@ -784,6 +819,7 @@ ensureUserRoleColumn()
   .then(() => ensureReportOverrides())
   .then(() => ensureReportValueChecks())
   .then(() => ensureLocationColumns())
+  .then(() => ensureStatusHistory(db))
   .then(() => recalculateOpenReportScores(db))
   .then((updated) => {
     console.log(`Refreshed priority scores for ${updated} open reports.`);

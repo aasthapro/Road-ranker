@@ -8,8 +8,8 @@ Citizens report road problems. An open report of the same category nearby can be
 - File a report on a map. If the browser denies GPS, the map still opens so the pin can be placed.
 - One optional photo per new report (JPEG, PNG, or WebP, up to 2 MB).
 - A prompt when a nearby open report of the same category already exists. Confirming it adds one confirmation. Choosing a different problem stores a separate report.
-- My Reports, with the current status.
-- An admin queue and map. Only an administrator can change status.
+- My Reports, with the current status and a status history for each report.
+- An admin queue and map. Only an administrator can change status. Administrators can also see who changed a status.
 
 ## Priority score
 
@@ -23,6 +23,8 @@ Citizens report road problems. An open report of the same category nearby can be
 The pin is `lat` and `long`. After the report is saved, OpenStreetMap is asked which carriageway is within 25 metres and whether a hospital or school is nearby. A closer residential or service road keeps that lower class when a highway is also nearby. The request has a 4 second timeout. If it fails, the report stays at 0.35 and can be retried at the next 00:10, at most three attempts. A restart does not send those requests. Reports that were already resolved keep their existing priority score and are not looked up.
 
 A Medium report that is 30 days old, has one confirmation, and has a neutral location scores 0.574. A High report filed today with one confirmation and a neutral location scores 0.438. The older Medium report ranks higher. Scores are stored when a report is created or confirmed, and again each night for reports that are not Resolved. The admin queue uses red above 0.438 and amber above 0.294.
+
+A new report records Pending with no previous status. Each later status change adds a history row in the same transaction. Citizens see the times and statuses for their own reports. Administrators also see the name stored when the change was made.
 
 ## Requirements
 

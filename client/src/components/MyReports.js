@@ -23,9 +23,20 @@ function confirmationLabel(count) {
   return `${value} ${value === 1 ? 'confirmation' : 'confirmations'}`;
 }
 
+function historyLabel(entry) {
+  if (!entry.old_status) {
+    return 'Report submitted – Pending';
+  }
+  return entry.old_status + ' → ' + entry.new_status;
+}
+
 const MyReports = ({ citizen, authReady }) => {
   const [reports, setReports] = useState([]);
   const [loadError, setLoadError] = useState('');
+  const [openHistoryId, setOpenHistoryId] = useState(null);
+  const [history, setHistory] = useState([]);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [historyError, setHistoryError] = useState('');
 
   useEffect(() => {
     if (!citizen) {
@@ -45,6 +56,29 @@ const MyReports = ({ citizen, authReady }) => {
         setLoadError('Could not load your reports.');
       });
   }, [citizen]);
+
+  async function toggleHistory(reportId) {
+    if (openHistoryId === reportId) {
+      setOpenHistoryId(null);
+      setHistory([]);
+      setHistoryError('');
+      return;
+    }
+    setOpenHistoryId(reportId);
+    setHistory([]);
+    setHistoryLoaded(false);
+    setHistoryError('');
+    try {
+      const response = await axios.get('http://localhost:5000/api/reports/' + reportId + '/status-history');
+      setHistory(response.data);
+      setHistoryLoaded(true);
+    } catch (error) {
+      if (error.response && error.response.status === 401) {
+        return;
+      }
+      setHistoryError('Could not load status history.');
+    }
+  }
 
   if (!authReady) {
     return <p className="my-reports__status">Checking your login...</p>;
@@ -96,11 +130,35 @@ const MyReports = ({ citizen, authReady }) => {
                 {report.description && (
                   <p className="my-report__description">{report.description}</p>
                 )}
+                {openHistoryId === report.id && (
+                  <div className="status-history">
+                    {historyError && <p className="banner banner--error">{historyError}</p>}
+                    {!historyError && !historyLoaded && <p className="status-history__empty">Loading status history...</p>}
+                    {historyLoaded && history.length === 0 && <p className="status-history__empty">No status history yet.</p>}
+                    {history.length > 0 && (
+                      <ol className="status-history__list">
+                        {history.map((entry, index) => (
+                          <li className="status-history__item" key={report.id + '-' + index}>
+                            <span>{historyLabel(entry)}</span>
+                            <time dateTime={entry.changed_at}>{new Date(entry.changed_at).toLocaleString()}</time>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                  </div>
+                )}
               </div>
               <div className="my-report__meta">
                 <span className={severityBadge(report.severity)}>{report.severity}</span>
                 <span className={statusBadge(report.status)}>{report.status || 'Pending'}</span>
                 <span className="my-report__count">{confirmationLabel(report.confirmation_count)}</span>
+                <button
+                  type="button"
+                  className="history-button"
+                  onClick={() => toggleHistory(report.id)}
+                >
+                  {openHistoryId === report.id ? 'Hide Status History' : 'View Status History'}
+                </button>
               </div>
             </li>
           ))}
