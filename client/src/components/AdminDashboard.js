@@ -4,9 +4,10 @@ import axios from 'axios';
 import AdminMap from './AdminMap';
 import './AdminDashboard.css';
 
-// A new Medium report scores 0.285. A new High report scores 0.445.
-const newMediumScore = 0.285;
-const newHighScore = 0.445;
+// A new Medium report at a neutral location scores 0.294.
+// A new High report at a neutral location scores 0.438.
+const newMediumScore = 0.294;
+const newHighScore = 0.438;
 
 function priorityBand(score) {
   const value = Number(score) || 0;
@@ -16,9 +17,9 @@ function priorityBand(score) {
 }
 
 function priorityLabel(band) {
-  if (band === 'high') return 'Above High';
-  if (band === 'medium') return 'Above Medium';
-  return 'Lower';
+  if (band === 'high') return 'Above new High';
+  if (band === 'medium') return 'Above new Medium';
+  return 'New Medium or below';
 }
 
 function formatScore(score) {
@@ -135,7 +136,9 @@ const AdminDashboard = ({ citizen, authReady }) => {
         <h2 className="admin-dash__title">Priority queue</h2>
         <p className="admin-dash__lead">
           Pins follow the status filter. Open a pin for the description, coordinates, and status.
-          Red scores are above a new High report (0.445). Amber scores are above a new Medium report (0.285).
+          Red means the score is above a new High report at a neutral location (0.438).
+          Amber means it is above a new Medium report at a neutral location (0.294).
+          A highway can place a new High report in red. The severity badge stays High, Medium, or Low.
         </p>
       </header>
 

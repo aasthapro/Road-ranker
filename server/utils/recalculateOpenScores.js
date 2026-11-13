@@ -1,16 +1,23 @@
-// Same weights and rounding as calculatePriorityScore.
+// Same weights, age rule, and rounding as calculatePriorityScore.
 // "now" and the Node time zone are passed in so the day count matches that function.
+// submission_timestamp is a timestamp without time zone, stored as the Node wall clock.
+const {
+  WEIGHTS,
+  NEUTRAL_LOCATION_SCORE,
+} = require('./priorityCalculator');
+
 const openReportScoreSql = `
   ROUND((
-    0.4 * CASE severity WHEN 'High' THEN 1.0 WHEN 'Medium' THEN 0.6 ELSE 0.2 END
-    + 0.3 * LEAST(
+    ${WEIGHTS.severity} * CASE severity WHEN 'High' THEN 1.0 WHEN 'Medium' THEN 0.6 ELSE 0.2 END
+    + ${WEIGHTS.age} * LEAST(
         1.0,
         GREATEST(
           0,
           FLOOR(EXTRACT(EPOCH FROM ($1::timestamptz - (submission_timestamp AT TIME ZONE $2))) / 86400.0)
         ) / 30.0
       )
-    + 0.3 * LEAST(1.0, LOG(1 + COALESCE(confirmation_count, 0)) / LOG(101))
+    + ${WEIGHTS.confirmations} * LEAST(1.0, LOG(1 + COALESCE(confirmation_count, 0)) / LOG(101))
+    + ${WEIGHTS.location} * LEAST(1.0, GREATEST(0.0, COALESCE(location_score, ${NEUTRAL_LOCATION_SCORE})))
   )::numeric, 3)
 `;
 
@@ -42,3 +49,4 @@ async function recalculateReportScore(db, reportId) {
 
 module.exports = recalculateOpenReportScores;
 module.exports.recalculateReportScore = recalculateReportScore;
+module.exports.openReportScoreSql = openReportScoreSql;

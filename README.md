@@ -13,13 +13,16 @@ Citizens report road problems. An open report of the same category nearby can be
 
 ## Priority score
 
-`priority = 0.4 × severity + 0.3 × age + 0.3 × confirmations`, rounded to 3 decimals.
+`priority = 0.36 × severity + 0.28 × age + 0.24 × confirmations + 0.12 × location`, rounded to 3 decimals.
 
 - Severity: Low 0.2, Medium 0.6, High 1.0. Any other value is scored as Low.
-- Age: whole days since the report was filed, divided by 30 and capped at 1.
+- Age: whole days since `submission_timestamp`, divided by 30 and capped at 1.
 - Confirmations: `log10(1 + count) / log10(101)`, capped at 100 confirmations.
+- Location: 0 to 1, from the map pin. A missing or failed lookup uses 0.35.
 
-A Medium report that is 30 days old and has one confirmation scores 0.585. A High report filed today with one confirmation scores 0.445. The older Medium report ranks higher. Scores are stored when a report is created or confirmed, and again each night for reports that are not Resolved.
+The pin is `lat` and `long`. After the report is saved, OpenStreetMap is asked which carriageway is within 25 metres and whether a hospital or school is nearby. A closer residential or service road keeps that lower class when a highway is also nearby. The request has a 4 second timeout. If it fails, the report stays at 0.35 and can be retried at the next 00:10, at most three attempts. A restart does not send those requests. Reports that were already resolved keep their existing priority score and are not looked up.
+
+A Medium report that is 30 days old, has one confirmation, and has a neutral location scores 0.574. A High report filed today with one confirmation and a neutral location scores 0.438. The older Medium report ranks higher. Scores are stored when a report is created or confirmed, and again each night for reports that are not Resolved. The admin queue uses red above 0.438 and amber above 0.294.
 
 ## Requirements
 

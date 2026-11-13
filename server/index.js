@@ -13,8 +13,10 @@ const { requireAllowedOrigin } = require('./originCheck');
 
 // 1. Import your priority calculation module
 const calculatePriorityScore = require('./utils/priorityCalculator');
+const wallClockTimestamp = calculatePriorityScore.wallClockTimestamp;
 const recalculateOpenReportScores = require('./utils/recalculateOpenScores');
 const recalculateReportScore = recalculateOpenReportScores.recalculateReportScore;
+const { lookupReport, retryDueLocationLookups } = require('./utils/locationLookup');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -259,10 +261,12 @@ function uploadReportPhoto(req, res, next) {
 }
 
 async function createCitizenReport(client, fields) {
+  const filedAt = new Date();
   const initialPriorityScore = calculatePriorityScore({
     severity: fields.severity,
-    created_at: new Date(),
-    confirmation_count: 1
+    submission_timestamp: filedAt,
+    confirmation_count: 1,
+    location_score: 0.35,
   });
   let savedPhoto = null;
   if (fields.photo) {
@@ -272,12 +276,14 @@ async function createCitizenReport(client, fields) {
     const inserted = await client.query(
       `INSERT INTO reports (
         category, severity, description, lat, long, device_lat, device_long,
-        device_accuracy, priority_score, user_id, photo_url
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
+        device_accuracy, priority_score, user_id, photo_url,
+        submission_timestamp, location_score, location_status
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING *`,
       [
         fields.category, fields.severity, fields.description, fields.lat, fields.long,
         fields.device_lat, fields.device_long, fields.device_accuracy,
-        initialPriorityScore, fields.userId, savedPhoto ? savedPhoto.photoUrl : null
+        initialPriorityScore, fields.userId, savedPhoto ? savedPhoto.photoUrl : null,
+        wallClockTimestamp(filedAt), 0.35, 'pending'
       ]
     );
     await client.query(
@@ -350,8 +356,9 @@ async function confirmCitizenReport(client, fields, userId, reportId) {
   const currentConfirmations = Number(matched.confirmation_count) + 1;
   const updatedScore = calculatePriorityScore({
     severity: matched.severity,
-    created_at: matched.submission_timestamp,
-    confirmation_count: currentConfirmations
+    submission_timestamp: matched.submission_timestamp,
+    confirmation_count: currentConfirmations,
+    location_score: matched.location_score,
   });
   const updatedReport = await client.query(
     `UPDATE reports
@@ -382,6 +389,15 @@ async function withReportTransaction(work) {
   } finally {
     client.release();
   }
+}
+
+// The report is already saved. Overpass does not delay the response.
+function scheduleLocationLookup(reportId) {
+  setImmediate(() => {
+    lookupReport(db, reportId).catch((err) => {
+      console.error('Location lookup failed for report ' + reportId + ':', err.message);
+    });
+  });
 }
 
 const reportCategories = ["Pothole", "Waterlogging", "Damaged Road Sign", "Street Light Out", "Other"];
@@ -507,6 +523,7 @@ app.post("/api/reports", uploadReportPhoto, async (req, res) => {
         createSeparateReport(client, fieldsForCreate, userId, nearby.map((candidate) => candidate.id))
       );
       console.log("New report created with priority score:", created.report.priority_score);
+      scheduleLocationLookup(created.report.id);
       return res.json({
         message: "New report submitted successfully!",
         report: reportForClient(created.report),
@@ -527,6 +544,7 @@ app.post("/api/reports", uploadReportPhoto, async (req, res) => {
 
     const newReport = await withReportTransaction((client) => createCitizenReport(client, fieldsForCreate));
     console.log("New unique report created with priority score:", newReport.priority_score);
+    scheduleLocationLookup(newReport.id);
     return res.json({
       message: "New report submitted successfully!",
       report: reportForClient(newReport),
@@ -613,6 +631,64 @@ cron.schedule('0 0 * * *', async () => {
     console.error('Error during nightly cron job score update:', err.message);
   }
 });
+
+// Once a day, after the age refresh. A restart does not call Overpass.
+cron.schedule('10 0 * * *', async () => {
+  console.log('Retrying due location lookups...');
+  try {
+    const checked = await retryDueLocationLookups(db);
+    console.log(`Location lookup retry checked ${checked} open reports.`);
+  } catch (err) {
+    console.error('Error during location lookup retry:', err.message);
+  }
+});
+
+// Adds location columns. Resolved reports receive neutral location fields and keep their score.
+async function ensureLocationColumns() {
+  await db.query(`ALTER TABLE reports ADD COLUMN IF NOT EXISTS location_score DOUBLE PRECISION DEFAULT 0.35`);
+  await db.query(`ALTER TABLE reports ADD COLUMN IF NOT EXISTS location_status VARCHAR(20) DEFAULT 'pending'`);
+  await db.query(`ALTER TABLE reports ADD COLUMN IF NOT EXISTS location_resolved_at TIMESTAMP`);
+  await db.query(`ALTER TABLE reports ADD COLUMN IF NOT EXISTS location_attempt_count INTEGER DEFAULT 0`);
+  await db.query(`ALTER TABLE reports ADD COLUMN IF NOT EXISTS location_next_retry_at TIMESTAMP`);
+  await db.query(`ALTER TABLE reports ADD COLUMN IF NOT EXISTS location_claim_id TEXT`);
+  await db.query(`ALTER TABLE reports ADD COLUMN IF NOT EXISTS road_class VARCHAR(32)`);
+  await db.query(`ALTER TABLE reports ADD COLUMN IF NOT EXISTS road_osm_id BIGINT`);
+  await db.query(`ALTER TABLE reports ADD COLUMN IF NOT EXISTS road_distance_m INTEGER`);
+  await db.query(`ALTER TABLE reports ADD COLUMN IF NOT EXISTS road_match VARCHAR(20)`);
+  await db.query(`ALTER TABLE reports ADD COLUMN IF NOT EXISTS hospital_distance_m INTEGER`);
+  await db.query(`ALTER TABLE reports ADD COLUMN IF NOT EXISTS school_distance_m INTEGER`);
+  await db.query(`UPDATE reports SET location_status = 'pending' WHERE location_status IS NULL`);
+  await db.query(`UPDATE reports SET location_attempt_count = 0 WHERE location_attempt_count IS NULL`);
+  await db.query(`ALTER TABLE reports ALTER COLUMN location_status SET DEFAULT 'pending'`);
+  await db.query(`ALTER TABLE reports ALTER COLUMN location_status SET NOT NULL`);
+  await db.query(`ALTER TABLE reports ALTER COLUMN location_attempt_count SET DEFAULT 0`);
+  await db.query(`ALTER TABLE reports ALTER COLUMN location_attempt_count SET NOT NULL`);
+  await db.query(`
+    DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'reports_location_status_check'
+      ) THEN
+        ALTER TABLE reports
+          ADD CONSTRAINT reports_location_status_check
+          CHECK (location_status IN ('pending', 'in_progress', 'unavailable', 'resolved', 'not_requested'));
+      END IF;
+    END $$
+  `);
+  await db.query(`
+    UPDATE reports
+    SET location_score = 0.35,
+        location_status = 'not_requested',
+        location_attempt_count = 0,
+        location_next_retry_at = NULL,
+        location_claim_id = NULL
+    WHERE status = 'Resolved'
+      AND location_status = 'pending'
+      AND location_attempt_count = 0
+      AND location_claim_id IS NULL
+      AND location_resolved_at IS NULL
+  `);
+}
 
 // Adds the role column on databases created before admin accounts existed.
 async function ensureUserRoleColumn() {
@@ -707,6 +783,7 @@ async function ensureReportOverrides() {
 ensureUserRoleColumn()
   .then(() => ensureReportOverrides())
   .then(() => ensureReportValueChecks())
+  .then(() => ensureLocationColumns())
   .then(() => recalculateOpenReportScores(db))
   .then((updated) => {
     console.log(`Refreshed priority scores for ${updated} open reports.`);

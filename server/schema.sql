@@ -1,6 +1,6 @@
 -- Road Ranker table plan.
 -- This matches the reports table already in use.
--- If the table already exists, this file leaves your saved reports untouched.
+-- If the table already exists, this file keeps saved reports and does not change a resolved report's priority score.
 --
 -- On a new computer, create the database, then run this file:
 --   CREATE DATABASE road_ranker_db;
@@ -21,7 +21,19 @@ CREATE TABLE IF NOT EXISTS reports (
   status VARCHAR(20) DEFAULT 'Pending',
   confirmation_count INTEGER DEFAULT 1,
   priority_score DOUBLE PRECISION DEFAULT 0.0,
-  confirmed_by TEXT
+  confirmed_by TEXT,
+  location_score DOUBLE PRECISION DEFAULT 0.35,
+  location_status VARCHAR(20) NOT NULL DEFAULT 'pending',
+  location_resolved_at TIMESTAMP,
+  location_attempt_count INTEGER NOT NULL DEFAULT 0,
+  location_next_retry_at TIMESTAMP,
+  location_claim_id TEXT,
+  road_class VARCHAR(32),
+  road_osm_id BIGINT,
+  road_distance_m INTEGER,
+  road_match VARCHAR(20),
+  hospital_distance_m INTEGER,
+  school_distance_m INTEGER
 );
 
 -- Browser ids that already counted toward this report, separated by commas.
@@ -56,6 +68,61 @@ BEGIN
       ADD CONSTRAINT users_role_check CHECK (role IN ('citizen', 'admin'));
   END IF;
 END $$;
+
+-- Location importance. The map pin is classified after the report is saved.
+-- location_status is pending, in_progress, unavailable, resolved, or not_requested.
+-- A resolved report keeps the priority score it already has.
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS location_score DOUBLE PRECISION DEFAULT 0.35;
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS location_status VARCHAR(20) DEFAULT 'pending';
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS location_resolved_at TIMESTAMP;
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS location_attempt_count INTEGER DEFAULT 0;
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS location_next_retry_at TIMESTAMP;
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS location_claim_id TEXT;
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS road_class VARCHAR(32);
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS road_osm_id BIGINT;
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS road_distance_m INTEGER;
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS road_match VARCHAR(20);
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS hospital_distance_m INTEGER;
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS school_distance_m INTEGER;
+
+UPDATE reports
+SET location_status = 'pending'
+WHERE location_status IS NULL;
+
+UPDATE reports
+SET location_attempt_count = 0
+WHERE location_attempt_count IS NULL;
+
+ALTER TABLE reports ALTER COLUMN location_status SET DEFAULT 'pending';
+ALTER TABLE reports ALTER COLUMN location_status SET NOT NULL;
+ALTER TABLE reports ALTER COLUMN location_attempt_count SET DEFAULT 0;
+ALTER TABLE reports ALTER COLUMN location_attempt_count SET NOT NULL;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'reports_location_status_check'
+  ) THEN
+    ALTER TABLE reports
+      ADD CONSTRAINT reports_location_status_check
+      CHECK (location_status IN ('pending', 'in_progress', 'unavailable', 'resolved', 'not_requested'));
+  END IF;
+END $$;
+
+-- Reports already resolved before location lookup existed keep their score.
+-- This does not set priority_score. Later resolved reports are left unchanged
+-- once a lookup has been claimed or stored.
+UPDATE reports
+SET location_score = 0.35,
+    location_status = 'not_requested',
+    location_attempt_count = 0,
+    location_next_retry_at = NULL,
+    location_claim_id = NULL
+WHERE status = 'Resolved'
+  AND location_status = 'pending'
+  AND location_attempt_count = 0
+  AND location_claim_id IS NULL
+  AND location_resolved_at IS NULL;
 
 -- Which citizen filed the report. Empty for reports saved before accounts existed.
 ALTER TABLE reports
