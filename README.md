@@ -5,7 +5,7 @@ Citizens report road problems. An open report of the same category nearby can be
 ## What is included
 
 - Register, log in, and log out with a session cookie.
-- File a report on a map. If the browser denies GPS, the map still opens so the pin can be placed.
+- File a report on a map. If the browser denies GPS, the map still opens so the pin can be placed. Open reports within 1 km appear on that map. Confirming one requires a phone location near the stored pin and counts once per citizen.
 - One optional photo per new report (JPEG, PNG, or WebP, up to 2 MB).
 - A prompt when a nearby open report of the same category already exists. Confirming it adds one confirmation. Choosing a different problem stores a separate report.
 - My Reports, with the current status and a status history for each report.

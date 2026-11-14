@@ -6,6 +6,73 @@ import './Reportform.css';
 
 // Used when the browser cannot provide a phone location. Vidhana Soudha, Bengaluru.
 const fallbackCenter = { lat: 12.9716, long: 77.5946 };
+const nearbyRadiusMetres = 1000;
+// A new fix, not a cached one. maximumAge 0 refuses a stored reading.
+const freshGpsOptions = {
+  enableHighAccuracy: true,
+  timeout: 10000,
+  maximumAge: 0,
+};
+
+function readFreshPhoneLocation() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) {
+      const unavailable = new Error('This browser cannot read a phone location.');
+      unavailable.isPhoneLocation = true;
+      reject(unavailable);
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const lat = position.coords.latitude;
+        const long = position.coords.longitude;
+        const accuracy = position.coords.accuracy;
+        if (!Number.isFinite(lat) || !Number.isFinite(long) || !Number.isFinite(accuracy)) {
+          const incomplete = new Error('The phone location reading was incomplete. Try again.');
+          incomplete.isPhoneLocation = true;
+          reject(incomplete);
+          return;
+        }
+        resolve({ lat, long, accuracy });
+      },
+      (error) => {
+        let message = 'Phone location is unavailable. Try again when GPS is available.';
+        if (error && error.code === 1) {
+          message = 'Phone location permission is required to confirm a report.';
+        } else if (error && error.code === 3) {
+          message = 'The phone location request timed out. Try again when GPS is available.';
+        }
+        const locationError = new Error(message);
+        locationError.isPhoneLocation = true;
+        reject(locationError);
+      },
+      freshGpsOptions
+    );
+  });
+}
+
+function distanceMetres(lat1, lon1, lat2, lon2) {
+  const earthRadius = 6371000;
+  const toRadians = (degrees) => degrees * Math.PI / 180;
+  const latitudeChange = toRadians(lat2 - lat1);
+  const longitudeChange = toRadians(lon2 - lon1);
+  const haversine = Math.sin(latitudeChange / 2) ** 2
+    + Math.cos(toRadians(lat1)) * Math.cos(toRadians(lat2)) * Math.sin(longitudeChange / 2) ** 2;
+  return 2 * earthRadius * Math.asin(Math.sqrt(haversine));
+}
+
+function nearbyOpenReports(reports, pin) {
+  if (!pin) {
+    return [];
+  }
+  return reports.filter((report) => {
+    if (report.status !== 'Pending' && report.status !== 'In Progress') {
+      return false;
+    }
+    const distance = distanceMetres(pin.lat, pin.long, Number(report.lat), Number(report.long));
+    return Number.isFinite(distance) && distance <= nearbyRadiusMetres;
+  });
+}
 
 const ReportForm = ({ citizen, authReady }) => {
   // --- Form State ---
@@ -26,6 +93,10 @@ const ReportForm = ({ citizen, authReady }) => {
   const photoInputRef = useRef(null);
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
+  const [knownReports, setKnownReports] = useState([]);
+  const [confirmingId, setConfirmingId] = useState(null);
+  const confirmingRef = useRef(false);
+  const [mapNotice, setMapNotice] = useState(null);
 
   // --- Step 1: Get Location on Load ---
   useEffect(() => {
@@ -40,13 +111,6 @@ const ReportForm = ({ citizen, authReady }) => {
       showFallbackMap('This browser cannot read a phone location.');
       return;
     }
-
-    // Options for higher accuracy
-    const geoOptions = {
-      enableHighAccuracy: true, // Request best possible accuracy (uses GPS)
-      timeout: 10000,          // Wait 10 seconds before failing
-      maximumAge: 0            // Don't use a cached position
-    };
 
     // Success callback
     const onSuccess = (position) => {
@@ -69,9 +133,27 @@ const ReportForm = ({ citizen, authReady }) => {
     };
 
     // Request current position
-    navigator.geolocation.getCurrentPosition(onSuccess, onError, geoOptions);
+    navigator.geolocation.getCurrentPosition(onSuccess, onError, freshGpsOptions);
 
   }, []); // Empty dependency array means this runs once when component mounts
+
+  useEffect(() => {
+    let cancelled = false;
+    axios.get('http://localhost:5000/api/reports')
+      .then((response) => {
+        if (!cancelled) {
+          setKnownReports(Array.isArray(response.data) ? response.data : []);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setMapNotice({ kind: 'error', text: 'Nearby reports could not be loaded.' });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!photo) {
@@ -102,6 +184,65 @@ const ReportForm = ({ citizen, authReady }) => {
       photoInputRef.current.value = '';
     }
     setMatchPrompt(null);
+  };
+
+  const confirmNearbyReport = async (report) => {
+    if (confirmingRef.current || submittingRef.current) {
+      return;
+    }
+    if (!citizen) {
+      setMapNotice({ kind: 'error', text: 'Log in before confirming a report.' });
+      return;
+    }
+
+    confirmingRef.current = true;
+    setConfirmingId(report.id);
+    setMapNotice({ kind: 'notice', text: 'Checking your current location...' });
+    try {
+      const phone = await readFreshPhoneLocation();
+      const response = await axios.post(`http://localhost:5000/api/reports/${report.id}/confirm`, {
+        device_lat: phone.lat,
+        device_long: phone.long,
+        device_accuracy: phone.accuracy,
+      });
+      const data = response.data;
+      if (data.report) {
+        setKnownReports((current) => current.map((item) => (
+          item.id === report.id
+            ? {
+              ...item,
+              confirmation_count: data.report.confirmation_count,
+              priority_score: data.report.priority_score,
+            }
+            : item
+        )));
+      }
+      setMapNotice({
+        kind: data.alreadyConfirmed ? 'notice' : 'success',
+        text: data.message || 'Report confirmed successfully!',
+      });
+    } catch (error) {
+      if (error.isPhoneLocation) {
+        setMapNotice({ kind: 'error', text: error.message });
+      } else {
+        const serverMessage = error.response && error.response.data && error.response.data.error;
+        if (error.response && error.response.status === 401) {
+          setMapNotice({ kind: 'error', text: 'Log in before confirming a report.' });
+        } else {
+          setMapNotice({ kind: 'error', text: serverMessage || 'The report could not be confirmed.' });
+        }
+      }
+    } finally {
+      confirmingRef.current = false;
+      setConfirmingId(null);
+    }
+  };
+
+  const leaveReportUnchanged = () => {
+    setMapNotice({
+      kind: 'notice',
+      text: 'That report was left unchanged. Continue the form to report a different problem.',
+    });
   };
 
   const sendReport = async (payload) => {
@@ -175,12 +316,13 @@ const ReportForm = ({ citizen, authReady }) => {
     : locationError
       ? 'location-status location-status--fallback'
       : 'location-status';
+  const nearbyReports = nearbyOpenReports(knownReports, problemLocation);
 
   return (
     <form className="report-layout" onSubmit={handleSubmit}>
       <section className="report-card report-card--map">
         <h2 className="report-card__title">Where is the problem?</h2>
-        <p className="report-card__lead">The pin marks the road problem. Your phone location stays separate when it is available.</p>
+        <p className="report-card__lead">The blue pin marks the new problem. Coloured dots are open reports within 1 km. Click a dot to review it before you submit.</p>
 
         <div className={locationClass}>
           <span className="location-status__label">Location status</span>
@@ -212,6 +354,10 @@ const ReportForm = ({ citizen, authReady }) => {
                 long={problemLocation.long}
                 zoom={deviceLocation ? 16 : 12}
                 draggable={!matchPrompt}
+                nearbyReports={nearbyReports}
+                confirmingId={confirmingId}
+                onConfirmReport={confirmNearbyReport}
+                onReportSeparately={leaveReportUnchanged}
                 onLocationSelect={(newLat, newLong) => {
                   if (matchPrompt) {
                     return;
@@ -220,10 +366,26 @@ const ReportForm = ({ citizen, authReady }) => {
                 }}
               />
             </div>
+            <ul className="map-legend">
+              <li><span className="map-legend__pin" /> Your new report</li>
+              <li><span className="map-legend__dot map-legend__dot--high" /> High</li>
+              <li><span className="map-legend__dot map-legend__dot--medium" /> Medium</li>
+              <li><span className="map-legend__dot map-legend__dot--low" /> Low</li>
+            </ul>
+            {mapNotice && (
+              <p className={mapNotice.kind === 'error' ? 'banner banner--error' : mapNotice.kind === 'success' ? 'banner banner--success' : 'banner banner--notice'}>
+                {mapNotice.text}
+              </p>
+            )}
+            <p className="report-hint">
+              {nearbyReports.length === 0
+                ? 'No open reports within 1 km of this pin.'
+                : `${nearbyReports.length} open ${nearbyReports.length === 1 ? 'report' : 'reports'} within 1 km. Opening a marker does not confirm it.`}
+            </p>
             <p className="report-hint">
               {deviceLocation
-                ? 'Drag the pin if the problem is not exactly where your phone is. The phone GPS stays the same.'
-                : 'Drag the pin to the problem. This report will not include a phone GPS reading.'}
+                ? 'Drag the blue pin, or click the map, if the problem is not exactly where your phone is. The phone GPS stays the same.'
+                : 'Drag the blue pin or click the map to mark the problem. This report will not include a phone GPS reading.'}
             </p>
           </div>
         )}

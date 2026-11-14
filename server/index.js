@@ -23,6 +23,11 @@ const {
   updateReportStatus,
   readStatusHistory,
 } = require('./utils/statusHistory');
+const {
+  distanceMetres,
+  allowedRadiusMetres,
+  confirmReportAtPhone,
+} = require('./utils/reportConfirmation');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -119,25 +124,6 @@ app.get("/api/reports/mine", async (req, res) => {
     res.status(500).json({ error: "Server Error" });
   }
 });
-
-// Straight-line distance between two map points, in metres.
-function distanceMetres(lat1, lon1, lat2, lon2) {
-  const earthRadius = 6371000;
-  const toRadians = (degrees) => degrees * Math.PI / 180;
-  const latitudeChange = toRadians(lat2 - lat1);
-  const longitudeChange = toRadians(lon2 - lon1);
-  const haversine = Math.sin(latitudeChange / 2) ** 2
-    + Math.cos(toRadians(lat1)) * Math.cos(toRadians(lat2)) * Math.sin(longitudeChange / 2) ** 2;
-  return 2 * earthRadius * Math.asin(Math.sqrt(haversine));
-}
-
-// The poorer GPS reading, never below 50 metres and never above 150 metres.
-function allowedRadiusMetres(firstAccuracy, secondAccuracy) {
-  const readings = [Number(firstAccuracy), Number(secondAccuracy)]
-    .filter((value) => Number.isFinite(value) && value > 0);
-  const poorerReading = readings.length > 0 ? Math.max(...readings) : 50;
-  return Math.min(150, Math.max(50, poorerReading));
-}
 
 function problemPinDistance(report, fields) {
   return distanceMetres(
@@ -568,6 +554,48 @@ app.post("/api/reports", uploadReportPhoto, async (req, res) => {
     }
     console.error(err.message);
     res.status(500).send("Server Error");
+  }
+});
+
+// Confirms an existing open report from the map. The phone reading must be near the stored pin.
+app.post('/api/reports/:id/confirm', async (req, res) => {
+  if (!req.session.userId) {
+    return res.status(401).json({ error: 'You are not logged in.' });
+  }
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) {
+    return res.status(404).json({ error: 'Report not found' });
+  }
+
+  const body = req.body || {};
+  const deviceLat = readCoordinate(body.device_lat, -90, 90);
+  const deviceLong = readCoordinate(body.device_long, -180, 180);
+  const accuracyNumber = typeof body.device_accuracy === 'string'
+    ? Number(body.device_accuracy)
+    : body.device_accuracy;
+  if (deviceLat === null || deviceLong === null
+    || typeof accuracyNumber !== 'number' || !Number.isFinite(accuracyNumber)
+    || accuracyNumber < 0 || accuracyNumber > 100000) {
+    return res.status(400).json({ error: 'Phone location is required to confirm a report.' });
+  }
+
+  try {
+    const result = await withReportTransaction((client) => confirmReportAtPhone(client, {
+      reportId: id,
+      userId: req.session.userId,
+      device: {
+        lat: deviceLat,
+        long: deviceLong,
+        accuracy: Math.round(accuracyNumber),
+      },
+    }));
+    return res.json(result);
+  } catch (err) {
+    if (err.status) {
+      return res.status(err.status).json({ error: err.message });
+    }
+    console.error(err.message);
+    return res.status(500).json({ error: 'Server Error' });
   }
 });
 
