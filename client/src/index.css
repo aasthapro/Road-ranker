@@ -1,5 +1,5 @@
 :root {
-  --color-bg: #f3f5f7;
+  --color-bg: #f6f1ea;
   --color-surface: #ffffff;
   --color-ink: #0f172a;
   --color-muted: #5c6773;
@@ -43,8 +43,8 @@
 
   --radius-sm: 8px;
   --radius-md: 12px;
-  --shadow-header: 0 1px 2px rgba(15, 23, 42, 0.06);
-  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.06), 0 8px 24px rgba(15, 23, 42, 0.04);
+  --shadow-header: 0 1px 2px rgba(120, 53, 15, 0.06);
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05), 0 14px 34px rgba(120, 53, 15, 0.07);
   --content-max: 1120px;
   --focus-ring: 0 0 0 3px rgba(180, 83, 9, 0.35);
 }
@@ -61,7 +61,10 @@ body {
   font-size: var(--text-md);
   line-height: 1.5;
   color: var(--color-ink);
-  background: var(--color-bg);
+  background:
+    radial-gradient(1100px 420px at 8% -80px, rgba(251, 191, 36, 0.28), transparent 58%),
+    radial-gradient(820px 360px at 100% -40px, rgba(180, 83, 9, 0.12), transparent 52%),
+    var(--color-bg);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }

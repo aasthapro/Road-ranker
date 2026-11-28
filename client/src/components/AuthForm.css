@@ -9,6 +9,7 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-surface);
+  border-top: 3px solid var(--color-primary);
   box-shadow: var(--shadow-card);
   text-align: left;
 }
@@ -167,6 +168,12 @@
 .auth-switch a {
   color: var(--color-primary-hover);
   font-weight: 700;
+}
+
+@media (min-width: 720px) {
+  .auth-card {
+    margin-top: var(--space-6);
+  }
 }
 
 @media (max-width: 600px) {

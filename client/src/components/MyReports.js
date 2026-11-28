@@ -9,6 +9,12 @@ function severityBadge(severity) {
   return 'badge badge--medium';
 }
 
+function reportCardClass(status) {
+  if (status === 'Resolved') return 'my-report my-report--resolved';
+  if (status === 'In Progress') return 'my-report my-report--progress';
+  return 'my-report my-report--pending';
+}
+
 function statusBadge(status) {
   if (status === 'Resolved') return 'badge badge--resolved';
   if (status === 'In Progress') return 'badge badge--progress';
@@ -109,7 +115,7 @@ const MyReports = ({ citizen, authReady }) => {
       {reports.length > 0 && (
         <ul className="my-reports__list">
           {reports.map((report) => (
-            <li className="my-report" key={report.id}>
+            <li className={reportCardClass(report.status)} key={report.id}>
               {report.photo_url ? (
                 <img
                   className="my-report__photo"

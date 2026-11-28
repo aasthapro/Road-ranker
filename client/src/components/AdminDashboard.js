@@ -34,6 +34,13 @@ function historyLabel(entry) {
   return entry.old_status + ' → ' + entry.new_status + ' · ' + name;
 }
 
+function filedByLabel(name) {
+  if (typeof name === 'string' && name.trim()) {
+    return name.trim();
+  }
+  return 'Filed before accounts';
+}
+
 function severityClass(severity) {
   if (severity === 'High') return 'badge badge--high';
   if (severity === 'Low') return 'badge badge--low';
@@ -71,7 +78,7 @@ const AdminDashboard = ({ citizen, authReady }) => {
 
   const fetchReports = async () => {
     try {
-      const response = await axios.get('http://localhost:5000/api/reports');
+      const response = await axios.get('http://localhost:5000/api/reports/queue');
       // Sort by priority score descending (highest calculated priority first)
       setReports(response.data.sort((a, b) => (b.priority_score || 0) - (a.priority_score || 0)));
     } catch (err) {
@@ -183,7 +190,7 @@ const AdminDashboard = ({ citizen, authReady }) => {
           <button
             key={tab}
             type="button"
-            className={filter === tab ? 'admin-stat is-active' : 'admin-stat'}
+            className={`admin-stat admin-stat--${tab === 'In Progress' ? 'progress' : tab.toLowerCase()}${filter === tab ? ' is-active' : ''}`}
             onClick={() => setFilter(tab)}
           >
             <span className="admin-stat__count">{countFor(tab)}</span>
@@ -223,6 +230,7 @@ const AdminDashboard = ({ citizen, authReady }) => {
                 <tr>
                   <th scope="col">ID</th>
                   <th scope="col">Category</th>
+                  <th scope="col">Filed by</th>
                   <th scope="col">Severity</th>
                   <th scope="col">Confirmations</th>
                   <th scope="col">Priority Score</th>
@@ -237,6 +245,7 @@ const AdminDashboard = ({ citizen, authReady }) => {
                     <tr key={report.id}>
                       <td>#{report.id}</td>
                       <td className="admin-table__category">{report.category}</td>
+                      <td className={report.filed_by ? '' : 'admin-filed-by admin-filed-by--unknown'}>{filedByLabel(report.filed_by)}</td>
                       <td><span className={severityClass(report.severity)}>{report.severity}</span></td>
                       <td>{report.confirmation_count}</td>
                       <td>
@@ -276,6 +285,9 @@ const AdminDashboard = ({ citizen, authReady }) => {
                       {formatScore(report.priority_score)}
                       <span className="admin-priority__label">{priorityLabel(band)}</span>
                     </span>
+                  </div>
+                  <div className={report.filed_by ? 'admin-card__count' : 'admin-card__count admin-filed-by--unknown'}>
+                    Filed by {filedByLabel(report.filed_by)}
                   </div>
                   <div className="admin-card__count">Confirmations: {report.confirmation_count}</div>
                   <span className={statusClass(report.status)}>{report.status || 'Pending'}</span>

@@ -54,10 +54,26 @@
   cursor: pointer;
 }
 
+.admin-stat--all {
+  border-top: 3px solid var(--color-ink);
+}
+
+.admin-stat--pending {
+  border-top: 3px solid var(--color-pending);
+}
+
+.admin-stat--progress {
+  border-top: 3px solid var(--color-progress);
+}
+
+.admin-stat--resolved {
+  border-top: 3px solid var(--color-resolved);
+}
+
 .admin-stat:hover,
 .admin-stat.is-active {
-  border-color: var(--color-primary);
   background: var(--color-notice-bg);
+  box-shadow: var(--shadow-card), inset 0 0 0 1px var(--color-primary);
 }
 
 .admin-stat:focus-visible {
@@ -102,7 +118,7 @@
 
 .admin-table {
   width: 100%;
-  min-width: 760px;
+  min-width: 880px;
   border-collapse: collapse;
   text-align: left;
 }
@@ -127,6 +143,10 @@
   font-weight: 700;
 }
 
+.admin-filed-by--unknown {
+  color: var(--color-muted);
+}
+
 .badge {
   display: inline-flex;
   align-items: center;
@@ -147,26 +167,30 @@
 
 .badge--low,
 .badge--resolved {
+  border: 1px solid var(--color-success-border);
   background: var(--color-success-bg);
   color: var(--color-resolved);
 }
 
+.badge--low {
+  color: var(--color-severity-low);
+}
+
 .badge--medium,
 .badge--pending {
+  border: 1px solid var(--color-notice-border);
   background: var(--color-notice-bg);
   color: var(--color-pending);
 }
 
-.badge--pending {
-  border: 1px solid var(--color-notice-border);
-}
-
 .badge--high {
+  border: 1px solid #fca5a5;
   background: var(--color-error-bg);
   color: var(--color-severity-high);
 }
 
 .badge--progress {
+  border: 1px solid #bfdbfe;
   background: #eff6ff;
   color: var(--color-progress);
 }

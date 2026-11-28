@@ -103,6 +103,25 @@ app.get("/api/reports", async (req, res) => {
   }
 });
 
+// The admin queue includes the filer's name. The email stays out of this response.
+// Reports saved before accounts existed have no name.
+app.get('/api/reports/queue', requireAdmin, async (req, res) => {
+  try {
+    const queue = await db.query(
+      `SELECT r.id, r.category, r.severity, r.description, r.photo_url, r.lat, r.long,
+              r.submission_timestamp, r.status, r.confirmation_count, r.priority_score,
+              u.full_name AS filed_by
+       FROM reports r
+       LEFT JOIN users u ON u.id = r.user_id
+       ORDER BY r.priority_score DESC`
+    );
+    res.json(queue.rows);
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).json({ error: 'Server Error' });
+  }
+});
+
 // Reports filed by the logged-in citizen, newest first.
 app.get("/api/reports/mine", async (req, res) => {
   if (!req.session.userId) {

@@ -41,9 +41,18 @@
   align-items: start;
   padding: var(--space-4);
   border: 1px solid var(--color-border);
+  border-left: 4px solid var(--color-pending);
   border-radius: var(--radius-md);
   background: var(--color-surface);
   box-shadow: var(--shadow-card);
+}
+
+.my-report--progress {
+  border-left-color: var(--color-progress);
+}
+
+.my-report--resolved {
+  border-left-color: var(--color-resolved);
 }
 
 .my-report__photo,
@@ -128,32 +137,37 @@
 }
 
 .badge--low {
+  border: 1px solid #86efac;
   background: var(--color-success-bg);
   color: var(--color-severity-low);
 }
 
 .badge--medium {
+  border: 1px solid #fdba74;
   background: var(--color-notice-bg);
   color: var(--color-pending);
 }
 
 .badge--pending {
+  border: 1px solid var(--color-notice-border);
   background: var(--color-notice-bg);
   color: var(--color-pending);
-  border: 1px solid var(--color-notice-border);
 }
 
 .badge--high {
+  border: 1px solid #fca5a5;
   background: var(--color-error-bg);
   color: var(--color-severity-high);
 }
 
 .badge--progress {
+  border: 1px solid #bfdbfe;
   background: #eff6ff;
   color: var(--color-progress);
 }
 
 .badge--resolved {
+  border: 1px solid var(--color-success-border);
   background: var(--color-success-bg);
   color: var(--color-resolved);
 }
@@ -165,6 +179,7 @@
   gap: var(--space-2);
   padding: var(--space-5);
   border: 1px solid var(--color-border);
+  border-top: 3px solid var(--color-primary);
   border-radius: var(--radius-md);
   background: var(--color-surface);
   box-shadow: var(--shadow-card);

@@ -26,7 +26,7 @@ function isAuthenticatedRequest(config) {
   if (url.includes('/api/auth/me')) {
     return true;
   }
-  if (url.includes('/api/reports/mine')) {
+  if (url.includes('/api/reports/mine') || url.includes('/api/reports/queue')) {
     return true;
   }
   if (method === 'post' && /\/api\/reports\/?$/.test(url)) {
