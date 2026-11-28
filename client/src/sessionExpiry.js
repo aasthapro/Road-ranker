@@ -20,7 +20,7 @@ function requestMethod(config) {
 function isAuthenticatedRequest(config) {
   const url = requestUrl(config);
   const method = requestMethod(config);
-  if (url.includes('/api/auth/login') || url.includes('/api/auth/register') || url.includes('/api/auth/logout')) {
+  if (url.includes('/api/auth/login') || url.includes('/api/auth/register') || url.includes('/api/auth/logout') || url.includes('/api/auth/google')) {
     return false;
   }
   if (url.includes('/api/auth/me')) {

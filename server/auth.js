@@ -1,5 +1,6 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
+const { OAuth2Client } = require('google-auth-library');
 const db = require('./db');
 const {
   tooManyLoginAttempts,
@@ -7,6 +8,12 @@ const {
   clearFailedLoginsForEmail,
 } = require('./utils/loginAttempts');
 const { dummyPasswordHash } = require('./utils/dummyPasswordHash');
+const {
+  signInWithGoogle,
+  hashUnusablePassword,
+  googleClientIdPayload,
+  readGoogleClientId,
+} = require('./utils/googleAccount');
 
 const router = express.Router();
 
@@ -104,23 +111,32 @@ router.post('/login', async (req, res) => {
     }
 
     clearFailedLoginsForEmail(email);
-
-    req.session.regenerate((regenErr) => {
-      if (regenErr) {
-        return res.status(500).json({ error: 'Server Error' });
-      }
-      req.session.userId = user.id;
-      req.session.save((saveErr) => {
-        if (saveErr) {
-          return res.status(500).json({ error: 'Server Error' });
-        }
-        return res.json(publicUser(user));
-      });
-    });
+    return establishSession(req, res, user);
   } catch (err) {
     console.error(err.message);
     return res.status(500).json({ error: 'Server Error' });
   }
+});
+
+// The browser asks for the public client id. A secret is not used for this check.
+router.get('/google/client-id', (req, res) => {
+  return res.json(googleClientIdPayload(process.env.GOOGLE_CLIENT_ID));
+});
+
+// Google sign-in checks the ID token, then uses the same session as password login.
+// New accounts are citizens. An existing account keeps its role and password.
+router.post('/google', (req, res) => {
+  return signInWithGoogle(req, res, {
+    clientId: readGoogleClientId(process.env.GOOGLE_CLIENT_ID),
+    verifyIdToken: verifyGoogleIdToken,
+    query: (text, params) => db.query(text, params),
+    tooManyLoginAttempts,
+    recordFailedLogin,
+    clearFailedLoginsForEmail,
+    clientAddress,
+    establishSession,
+    hashPassword: hashUnusablePassword,
+  });
 });
 
 router.post('/logout', (req, res) => {
@@ -176,6 +192,40 @@ async function requireAdmin(req, res, next) {
     console.error(err.message);
     return res.status(500).json({ error: 'Server Error' });
   }
+}
+
+let cachedGoogleClient = null;
+let cachedGoogleClientId = '';
+
+async function verifyGoogleIdToken(credential, clientId) {
+  if (!cachedGoogleClient || cachedGoogleClientId !== clientId) {
+    cachedGoogleClient = new OAuth2Client(clientId);
+    cachedGoogleClientId = clientId;
+  }
+  const ticket = await cachedGoogleClient.verifyIdToken({
+    idToken: credential,
+    audience: clientId,
+  });
+  const payload = ticket.getPayload();
+  if (!payload) {
+    throw new Error('Missing Google token payload');
+  }
+  return payload;
+}
+
+function establishSession(req, res, user) {
+  req.session.regenerate((regenErr) => {
+    if (regenErr) {
+      return res.status(500).json({ error: 'Server Error' });
+    }
+    req.session.userId = user.id;
+    req.session.save((saveErr) => {
+      if (saveErr) {
+        return res.status(500).json({ error: 'Server Error' });
+      }
+      return res.json(publicUser(user));
+    });
+  });
 }
 
 module.exports = router;

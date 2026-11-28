@@ -75,7 +75,7 @@ function AuthenticatedApp() {
           <Route path="/" element={<ReportForm citizen={citizen} authReady={authReady} />} />
           <Route path="/my-reports" element={<MyReports citizen={citizen} authReady={authReady} />} />
           <Route path="/login" element={<AuthForm mode="login" onLoggedIn={setCitizen} />} />
-          <Route path="/register" element={<AuthForm mode="register" />} />
+          <Route path="/register" element={<AuthForm mode="register" onLoggedIn={setCitizen} />} />
           <Route path="/admin" element={<AdminDashboard citizen={citizen} authReady={authReady} />} />
         </Routes>
       </main>

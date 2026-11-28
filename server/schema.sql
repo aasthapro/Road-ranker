@@ -69,6 +69,13 @@ BEGIN
   END IF;
 END $$;
 
+-- Google account id for Continue with Google. Empty for password-only accounts.
+-- A new Google account still stores password_hash: a random value that person never sees.
+-- Password login then fails. The role stays citizen until an administrator changes it.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub VARCHAR(255);
+
+CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub_key ON users (google_sub);
+
 -- Location importance. The map pin is classified after the report is saved.
 -- location_status is pending, in_progress, unavailable, resolved, or not_requested.
 -- A resolved report keeps the priority score it already has.
